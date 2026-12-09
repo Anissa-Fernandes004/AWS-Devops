@@ -15,7 +15,6 @@ locals {
 
 # ---------------- Remote state bucket ----------------
 
-#trivy:ignore:AVD-AWS-0132 SSE-S3 on purpose: a customer-managed KMS key costs $1/month (zero-cost rule 2)
 resource "aws_s3_bucket" "state" {
   bucket = local.state_bucket
 
@@ -46,6 +45,7 @@ resource "aws_s3_bucket_versioning" "state" {
   }
 }
 
+#trivy:ignore:AVD-AWS-0132 SSE-S3 on purpose: a customer-managed KMS key costs $1/month (zero-cost rule 2)
 resource "aws_s3_bucket_server_side_encryption_configuration" "state" {
   bucket = aws_s3_bucket.state.id
   rule {
