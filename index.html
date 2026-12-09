@@ -1,0 +1,364 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="Real-time AWS DevOps CI/CD pipeline deployment demonstration featuring automated CodeBuild, CodeDeploy, and hardened Nginx infrastructure.">
+    <meta name="keywords" content="AWS, DevOps, CI/CD, CodePipeline, CodeBuild, CodeDeploy, Nginx, Cloud Architecture, Automation">
+    <meta name="author" content="HARSHHAA">
+    <meta name="robots" content="index, follow">
+    
+    <!-- Open Graph & Social Cards -->
+    <meta property="og:title" content="AWS DevOps Real-Time Deployment | Dev → Staging → Prod">
+    <meta property="og:description" content="Automated end-to-end CI/CD pipeline using AWS CodeBuild, CodeDeploy, and hardened Nginx.">
+    <meta property="og:type" content="website">
+    <meta property="og:url" content="https://blog.prodevopsguytech.com">
+    <meta property="og:site_name" content="AWS DevOps Pipeline">
+    
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:title" content="AWS DevOps Real-Time Deployment">
+    <meta name="twitter:description" content="Automated end-to-end CI/CD pipeline using AWS DevOps tools.">
+
+    <title>AWS DevOps Real-Time Deployment | Dev → Staging → Production</title>
+    
+    <!-- Typography & Preconnect -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+    
+    <style>
+        :root {
+            --bg-gradient: radial-gradient(circle at 10% 20%, #0d131f 0%, #080b12 90%);
+            --card-bg: rgba(255, 255, 255, 0.04);
+            --card-border: rgba(255, 255, 255, 0.1);
+            --accent-primary: #ff9900;
+            --accent-secondary: #00c6ff;
+            --accent-gradient: linear-gradient(135deg, #ff9900 0%, #ff5252 100%);
+            --btn-gradient: linear-gradient(135deg, #0072ff 0%, #00c6ff 100%);
+            --text-main: #f8fafc;
+            --text-muted: #94a3b8;
+            --badge-bg: rgba(16, 185, 129, 0.15);
+            --badge-border: rgba(16, 185, 129, 0.3);
+            --badge-text: #34d399;
+        }
+
+        *, *::before, *::after {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        html {
+            scroll-behavior: smooth;
+        }
+
+        body {
+            font-family: 'Outfit', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: var(--bg-gradient);
+            color: var(--text-main);
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            padding: 24px;
+            overflow-x: hidden;
+            line-height: 1.6;
+        }
+
+        /* Ambient Glow Background Effect */
+        .glow-sphere {
+            position: absolute;
+            width: 450px;
+            height: 450px;
+            border-radius: 50%;
+            filter: blur(120px);
+            z-index: 0;
+            pointer-events: none;
+            opacity: 0.25;
+        }
+        .glow-1 { top: -100px; left: -100px; background: #ff9900; }
+        .glow-2 { bottom: -100px; right: -100px; background: #0072ff; }
+
+        .container {
+            position: relative;
+            z-index: 1;
+            max-width: 680px;
+            width: 100%;
+            background: var(--card-bg);
+            border: 1px solid var(--card-border);
+            border-radius: 24px;
+            padding: 48px 40px;
+            backdrop-filter: blur(20px);
+            -webkit-backdrop-filter: blur(20px);
+            box-shadow: 0 25px 60px -15px rgba(0, 0, 0, 0.7);
+            text-align: center;
+            animation: fadeIn 0.8s ease-out;
+        }
+
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(20px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        .status-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            background: var(--badge-bg);
+            border: 1px solid var(--badge-border);
+            color: var(--badge-text);
+            padding: 6px 16px;
+            border-radius: 9999px;
+            font-size: 0.875rem;
+            font-weight: 600;
+            margin-bottom: 24px;
+            letter-spacing: 0.02em;
+        }
+
+        .pulse-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: #10b981;
+            box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.7);
+            animation: pulse 2s infinite;
+        }
+
+        @keyframes pulse {
+            0% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.7); }
+            70% { transform: scale(1); box-shadow: 0 0 0 8px rgba(16, 185, 129, 0); }
+            100% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); }
+        }
+
+        h1 {
+            font-size: clamp(1.8rem, 4vw, 2.5rem);
+            font-weight: 800;
+            line-height: 1.2;
+            margin-bottom: 16px;
+            background: linear-gradient(135deg, #ffffff 0%, #cbd5e1 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+
+        .highlight {
+            background: var(--accent-gradient);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+
+        p.lead {
+            font-size: 1.1rem;
+            color: var(--text-muted);
+            margin-bottom: 32px;
+            max-width: 540px;
+            margin-left: auto;
+            margin-right: auto;
+        }
+
+        .pipeline-grid {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 12px;
+            margin-bottom: 36px;
+        }
+
+        .pipeline-step {
+            background: rgba(255, 255, 255, 0.03);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            padding: 16px 12px;
+            border-radius: 14px;
+            transition: all 0.2s ease;
+        }
+
+        .pipeline-step:hover {
+            background: rgba(255, 255, 255, 0.06);
+            border-color: rgba(255, 255, 255, 0.2);
+            transform: translateY(-2px);
+        }
+
+        .step-icon {
+            font-size: 1.5rem;
+            margin-bottom: 8px;
+            display: block;
+        }
+
+        .step-title {
+            font-size: 0.85rem;
+            font-weight: 600;
+            color: var(--text-main);
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+        }
+
+        .step-desc {
+            font-size: 0.75rem;
+            color: var(--text-muted);
+            margin-top: 4px;
+        }
+
+        .actions-group {
+            display: flex;
+            flex-direction: column;
+            gap: 14px;
+            align-items: center;
+            justify-content: center;
+        }
+
+        @media (min-width: 480px) {
+            .actions-group {
+                flex-direction: row;
+            }
+        }
+
+        .btn-primary {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            background: var(--btn-gradient);
+            color: #ffffff;
+            font-weight: 600;
+            font-size: 1rem;
+            padding: 14px 28px;
+            border-radius: 12px;
+            text-decoration: none;
+            box-shadow: 0 10px 25px -5px rgba(0, 114, 255, 0.4);
+            transition: all 0.3s ease;
+            width: 100%;
+            max-width: 260px;
+        }
+
+        .btn-primary:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 15px 30px -5px rgba(0, 114, 255, 0.6);
+        }
+
+        .btn-secondary {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            background: rgba(255, 255, 255, 0.08);
+            border: 1px solid rgba(255, 255, 255, 0.15);
+            color: var(--text-main);
+            font-weight: 600;
+            font-size: 1rem;
+            padding: 14px 28px;
+            border-radius: 12px;
+            text-decoration: none;
+            transition: all 0.3s ease;
+            width: 100%;
+            max-width: 260px;
+        }
+
+        .btn-secondary:hover {
+            background: rgba(255, 255, 255, 0.15);
+            border-color: rgba(255, 255, 255, 0.3);
+            transform: translateY(-2px);
+        }
+
+        footer {
+            margin-top: 36px;
+            padding-top: 24px;
+            border-top: 1px solid rgba(255, 255, 255, 0.08);
+            font-size: 0.85rem;
+            color: var(--text-muted);
+            font-family: 'JetBrains Mono', monospace;
+        }
+
+        footer a {
+            color: var(--accent-primary);
+            text-decoration: none;
+        }
+
+        footer a:hover {
+            text-decoration: underline;
+        }
+
+        @media (max-width: 580px) {
+            .container {
+                padding: 32px 20px;
+            }
+            .pipeline-grid {
+                grid-template-columns: 1fr;
+                gap: 10px;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="glow-sphere glow-1" aria-hidden="true"></div>
+    <div class="glow-sphere glow-2" aria-hidden="true"></div>
+
+    <main class="container" role="main">
+        <div class="status-badge">
+            <span class="pulse-dot" aria-hidden="true"></span>
+            AWS DevOps Pipeline &bull; Live & Healthy
+        </div>
+
+        <header>
+            <h1>Real-Time <span class="highlight">AWS DevOps</span> Deployment</h1>
+        </header>
+
+        <p class="lead">
+            Production-ready CI/CD infrastructure leveraging AWS CodeBuild, AWS CodeDeploy, and security-hardened Nginx.
+        </p>
+
+        <section class="pipeline-grid" aria-label="Deployment Environments">
+            <div class="pipeline-step">
+                <span class="step-icon">⚡</span>
+                <div class="step-title">Development</div>
+                <div class="step-desc">Continuous build & linting</div>
+            </div>
+            <div class="pipeline-step">
+                <span class="step-icon">🛡️</span>
+                <div class="step-title">Staging</div>
+                <div class="step-desc">Integration & QA checks</div>
+            </div>
+            <div class="pipeline-step">
+                <span class="step-icon">🚀</span>
+                <div class="step-title">Production</div>
+                <div class="step-desc">Zero-downtime release</div>
+            </div>
+        </section>
+
+        <div class="actions-group">
+            <a href="https://blog.prodevopsguy.xyz" 
+               target="_blank" 
+               rel="noopener noreferrer" 
+               class="btn-primary"
+               id="cta-blog-link">
+                <span>Read DevOps Blogs</span>
+                <span aria-hidden="true">&rarr;</span>
+            </a>
+            <a href="https://github.com/NotHarshhaa/AWS-DevOps_Real-Time_Deployment" 
+               target="_blank" 
+               rel="noopener noreferrer" 
+               class="btn-secondary"
+               id="cta-github-link">
+                <span>GitHub Repository</span>
+            </a>
+        </div>
+
+        <footer>
+            Architected & Deployed by <a href="https://github.com/NotHarshhaa" target="_blank" rel="noopener noreferrer">@NotHarshhaa</a>
+        </footer>
+    </main>
+
+    <!-- Structured Data (JSON-LD) for SEO -->
+    <script type="application/ld+json">
+    {
+        "@context": "https://schema.org",
+        "@type": "SoftwareApplication",
+        "name": "AWS DevOps Real-Time Deployment",
+        "applicationCategory": "DevOpsApplication",
+        "operatingSystem": "Linux",
+        "author": {
+            "@type": "Person",
+            "name": "HARSHHAA",
+            "url": "https://github.com/NotHarshhaa"
+        }
+    }
+    </script>
+</body>
+</html>
