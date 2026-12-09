@@ -45,3 +45,7 @@ Thumbs.db
 .idea/
 .vscode/
 Skills/
+
+# Local-only tfvars with personal data (email)
+infra/bootstrap/terraform.tfvars
+**/.build/

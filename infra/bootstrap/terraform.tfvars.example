@@ -1,0 +1,4 @@
+# Copy to terraform.tfvars (git-ignored, because it holds your email) and edit.
+aws_region         = "ap-south-1"
+name_suffix        = "ab12cd"
+budget_alert_email = "you@example.com"
