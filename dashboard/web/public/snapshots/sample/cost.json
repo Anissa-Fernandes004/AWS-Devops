@@ -1,0 +1,32 @@
+{
+ "estimate": {
+  "hourly": 0.0331,
+  "daily": 0.79,
+  "monthly": 24.16,
+  "byEnv": {
+   "prod": {
+    "ec2": 8.18,
+    "ebs": 0.73,
+    "ipv4": 3.65,
+    "alb": 0.0,
+    "hourly": 0.0172
+   },
+   "staging": {
+    "ec2": 8.18,
+    "ebs": 0.73,
+    "ipv4": 3.65,
+    "alb": 0.0,
+    "hourly": 0.0172
+   }
+  }
+ },
+ "freeTier": {
+  "used": 214.5,
+  "limit": 750,
+  "percent": 28.6,
+  "forecast": 739.0,
+  "forecastPercent": 98.5,
+  "level": "ok"
+ },
+ "costExplorer": "disabled ($0.01 per call)"
+}

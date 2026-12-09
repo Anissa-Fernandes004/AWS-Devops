@@ -1,0 +1,94 @@
+{
+ "env": "staging",
+ "deployments": [
+  {
+   "id": "d-STA0SAMPLE",
+   "status": "Succeeded",
+   "createdAt": "2026-12-09T14:10:00Z",
+   "completedAt": "2026-12-09T14:13:00Z",
+   "creator": "user",
+   "key": "builds/9f8e7d6.zip",
+   "version": "v0sample",
+   "rollbackOf": null,
+   "error": null,
+   "overview": {
+    "Succeeded": 1,
+    "Failed": 0
+   }
+  },
+  {
+   "id": "d-STA1SAMPLE",
+   "status": "Succeeded",
+   "createdAt": "2026-12-09T08:10:00Z",
+   "completedAt": "2026-12-09T08:13:10Z",
+   "creator": "user",
+   "key": "builds/a1b2c3d.zip",
+   "version": "v1sample",
+   "rollbackOf": null,
+   "error": null,
+   "overview": {
+    "Succeeded": 1,
+    "Failed": 0
+   }
+  },
+  {
+   "id": "d-STA2SAMPLE",
+   "status": "Succeeded",
+   "createdAt": "2026-12-09T02:10:00Z",
+   "completedAt": "2026-12-09T02:13:20Z",
+   "creator": "user",
+   "key": "builds/5c4d3e2.zip",
+   "version": "v2sample",
+   "rollbackOf": null,
+   "error": null,
+   "overview": {
+    "Succeeded": 1,
+    "Failed": 0
+   }
+  },
+  {
+   "id": "d-STA3RBSAMPLE",
+   "status": "Succeeded",
+   "createdAt": "2026-12-08T20:14:00Z",
+   "completedAt": "2026-12-08T20:17:00Z",
+   "creator": "autoRollback",
+   "key": "builds/e0d1c2b.zip",
+   "version": "sample",
+   "rollbackOf": "d-STA3SAMPLE",
+   "error": null,
+   "overview": {
+    "Succeeded": 1
+   }
+  },
+  {
+   "id": "d-STA3SAMPLE",
+   "status": "Failed",
+   "createdAt": "2026-12-08T20:10:00Z",
+   "completedAt": "2026-12-08T20:13:30Z",
+   "creator": "user",
+   "key": "builds/77aa01b.zip",
+   "version": "v3sample",
+   "rollbackOf": null,
+   "error": "ValidateService: /healthz sha '5c4d3e2' != bundle sha '77aa01b'",
+   "overview": {
+    "Succeeded": 0,
+    "Failed": 1
+   }
+  },
+  {
+   "id": "d-STA4SAMPLE",
+   "status": "Succeeded",
+   "createdAt": "2026-12-08T14:10:00Z",
+   "completedAt": "2026-12-08T14:13:40Z",
+   "creator": "user",
+   "key": "builds/e0d1c2b.zip",
+   "version": "v4sample",
+   "rollbackOf": null,
+   "error": null,
+   "overview": {
+    "Succeeded": 1,
+    "Failed": 0
+   }
+  }
+ ]
+}

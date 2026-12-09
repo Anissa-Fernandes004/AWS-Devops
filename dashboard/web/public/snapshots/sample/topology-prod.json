@@ -1,0 +1,110 @@
+{
+ "env": "prod",
+ "nodes": [
+  {
+   "id": "vpc-0proexample",
+   "type": "vpc",
+   "label": "opsdeck-prod",
+   "data": {
+    "cidr": "10.30.0.0/16"
+   }
+  },
+  {
+   "id": "igw-0example",
+   "type": "igw",
+   "label": "Internet gateway",
+   "data": {}
+  },
+  {
+   "id": "vpc-0proexample:ap-south-1a",
+   "type": "az",
+   "label": "ap-south-1a",
+   "parent": "vpc-0proexample",
+   "data": {}
+  },
+  {
+   "id": "subnet-0pro0example",
+   "type": "subnet",
+   "label": "opsdeck-prod-public-ap-south-1a",
+   "parent": "vpc-0proexample:ap-south-1a",
+   "data": {
+    "cidr": "10.30.0.0/24",
+    "public": true
+   }
+  },
+  {
+   "id": "vpc-0proexample:ap-south-1b",
+   "type": "az",
+   "label": "ap-south-1b",
+   "parent": "vpc-0proexample",
+   "data": {}
+  },
+  {
+   "id": "subnet-0pro1example",
+   "type": "subnet",
+   "label": "opsdeck-prod-public-ap-south-1b",
+   "parent": "vpc-0proexample:ap-south-1b",
+   "data": {
+    "cidr": "10.30.1.0/24",
+    "public": true
+   }
+  },
+  {
+   "id": "asg:opsdeck-prod",
+   "type": "asg",
+   "label": "opsdeck-prod",
+   "data": {
+    "min": 1,
+    "desired": 1,
+    "max": 3
+   }
+  },
+  {
+   "id": "sg-0proexample",
+   "type": "sg",
+   "label": "opsdeck-prod-web",
+   "data": {
+    "rules": [
+     "80 from 0.0.0.0/0",
+     "9100 from admin /32",
+     "9113 from admin /32"
+    ]
+   }
+  },
+  {
+   "id": "i-0pro0sample0",
+   "type": "instance",
+   "label": "opsdeck-prod",
+   "parent": "subnet-0pro0example",
+   "data": {
+    "state": "running",
+    "status": "healthy",
+    "instanceType": "t3.micro",
+    "publicIp": "203.0.113.50",
+    "privateIp": "10.30.0.10",
+    "launchTime": "2026-12-09T09:30:00Z"
+   }
+  }
+ ],
+ "edges": [
+  {
+   "id": "igw->vpc",
+   "source": "igw-0example",
+   "target": "vpc-0proexample",
+   "label": "0.0.0.0/0"
+  },
+  {
+   "id": "asg:opsdeck-prod->i-0pro0sample0",
+   "source": "asg:opsdeck-prod",
+   "target": "i-0pro0sample0",
+   "label": "member"
+  },
+  {
+   "id": "sg-0proexample->i-0pro0sample0",
+   "source": "sg-0proexample",
+   "target": "i-0pro0sample0",
+   "label": "protects"
+  }
+ ],
+ "state": "running"
+}
