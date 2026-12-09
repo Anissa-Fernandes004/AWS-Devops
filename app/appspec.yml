@@ -1,51 +1,53 @@
-# AWS CodeDeploy Application Specification
-# Version: 2.1 - Production-Ready & Hardened
+# AWS CodeDeploy application specification (EC2/on-premises)
+# The deployment bundle root is the app/ directory (see .github/workflows/deploy.yml).
+#
+# Fixes from the plan.md audit:
+#   A2: only site/ goes into the web root. Scripts, config and nginx files go to /opt/opsdeck.
+#   A3: Amazon Linux 2023 runs Nginx as nginx:nginx (www-data does not exist there).
+#   A5: no ApplicationStop hook. Files are swapped in place and Nginx is reloaded, not stopped.
 version: 0.0
 os: linux
 
-# Define files to be deployed
 files:
-  - source: /
+  - source: site
     destination: /var/www/html
-    owner: root
-    group: root
-    mode: 755
+  - source: nginx
+    destination: /opt/opsdeck/nginx
+  - source: config
+    destination: /opt/opsdeck/config
+  - source: scripts
+    destination: /opt/opsdeck/scripts
 
-# Set proper permissions for web content
+file_exists_behavior: OVERWRITE
+
 permissions:
   - object: /var/www/html
-    pattern: "**"
-    owner: www-data
-    group: www-data
-    mode: 755
+    owner: nginx
+    group: nginx
+    mode: 644
     type:
       - file
-      - directory
-
-  # Restrict permissions on sensitive configuration and shell files
   - object: /var/www/html
-    pattern: "*.conf"
+    owner: nginx
+    group: nginx
+    mode: 755
+    type:
+      - directory
+  - object: /opt/opsdeck
     owner: root
     group: root
-    mode: 644
-    type: file
-
-  - object: /var/www/html
+    mode: 640
+    type:
+      - file
+  - object: /opt/opsdeck/scripts
     pattern: "*.sh"
     owner: root
     group: root
     mode: 750
-    type: file
+    type:
+      - file
 
-# Deployment lifecycle hooks
 hooks:
-  # Gracefully stop running service before bundle extraction
-  ApplicationStop:
-    - location: scripts/stop_nginx.sh
-      timeout: 60
-      runas: root
-
-  # Pre-deployment environment validation and backup
   BeforeInstall:
     - location: scripts/validate_environment.sh
       timeout: 300
@@ -54,23 +56,23 @@ hooks:
       timeout: 120
       runas: root
 
-  # Install Nginx and apply security configuration
   AfterInstall:
     - location: scripts/install_nginx.sh
       timeout: 300
+      runas: root
+    - location: scripts/load_environment_config.sh
+      timeout: 120
       runas: root
     - location: scripts/apply_security_config.sh
       timeout: 120
       runas: root
 
-  # Start Nginx service with health checks
   ApplicationStart:
     - location: scripts/start_nginx.sh
       timeout: 180
       runas: root
 
-  # Post-deployment validation testing
   ValidateService:
     - location: scripts/validate_deployment.sh
-      timeout: 120
+      timeout: 180
       runas: root

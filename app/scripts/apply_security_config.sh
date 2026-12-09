@@ -1,143 +1,68 @@
 #!/bin/bash
-
-# Apply Security Configuration Script
-# Copies Nginx security headers and applies hardening
-# Lifecycle Hook: AfterInstall (runorder: 2)
+# Apply Nginx security and site configuration. CodeDeploy hook: AfterInstall (runorder 3).
+# Installs security.conf (http context) and app.conf (server blocks) from
+# /opt/opsdeck/nginx, fixes web-root ownership and validates with `nginx -t`.
 
 set -euo pipefail
 IFS=$'\n\t'
 
-readonly LOG_FILE="/var/log/apply-security-config.log"
-readonly SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-readonly PROJECT_ROOT="$(dirname "$SCRIPT_DIR")"
-readonly SECURITY_CONF="${PROJECT_ROOT}/nginx-security.conf"
+readonly OPSDECK_HOME="${OPSDECK_HOME:-/opt/opsdeck}"
+readonly SRC_DIR="${OPSDECK_HOME}/nginx"
 readonly NGINX_CONF_DIR="/etc/nginx/conf.d"
+readonly NGINX_OPSDECK_DIR="/etc/nginx/opsdeck"
 readonly WEB_ROOT="/var/www/html"
+readonly LOG_FILE="/var/log/opsdeck/apply-security-config.log"
 
-log_message() {
-    local level="$1"
-    local message="$2"
-    local timestamp
-    timestamp=$(date '+%Y-%m-%d %H:%M:%S')
-    echo "[${timestamp}] [${level}] ${message}" | tee -a "$LOG_FILE"
+log() {
+    local level="$1"; shift
+    printf '[%s] [%s] %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$level" "$*" | tee -a "$LOG_FILE" >&2
 }
 
-log_info() {
-    log_message "INFO" "$1"
-}
-
-log_warning() {
-    log_message "WARNING" "$1"
-}
-
-log_error() {
-    log_message "ERROR" "$1"
-}
-
-apply_nginx_security_conf() {
-    log_info "Applying Nginx security configuration..."
-    
-    mkdir -p "$NGINX_CONF_DIR"
-    
-    if [[ -f "$SECURITY_CONF" ]]; then
-        cp -f "$SECURITY_CONF" "${NGINX_CONF_DIR}/security.conf"
-        chmod 644 "${NGINX_CONF_DIR}/security.conf"
-        log_info "Security configuration copied to ${NGINX_CONF_DIR}/security.conf"
-    else
-        log_warning "Security config file not found at ${SECURITY_CONF}"
+install_conf() {
+    local src="$1" dest="$2"
+    if [[ ! -f "$src" ]]; then
+        log ERROR "Missing ${src}"
+        exit 1
     fi
-
-    # Create / update optimized default server block
-    local default_site_conf="/etc/nginx/conf.d/app.conf"
-    
-    cat > "$default_site_conf" << 'EOF'
-server {
-    listen 80 default_server;
-    listen [::]:80 default_server;
-    
-    server_name _;
-    root /var/www/html;
-    index index.html index.htm;
-
-    # Rate limiting & connection limiting
-    limit_req zone=req_limit burst=30 nodelay;
-    limit_conn addr_limit 20;
-
-    # Allow only safe HTTP methods
-    if ($request_method !~ ^(GET|HEAD|POST|OPTIONS)$ ) {
-        return 405;
-    }
-
-    location / {
-        try_files $uri $uri/ =404;
-    }
-
-    # Block access to hidden files (.git, .env, etc.)
-    location ~ /\. {
-        deny all;
-        access_log off;
-        log_not_found off;
-    }
-
-    # Block access to sensitive scripts and configurations
-    location ~* \.(sh|conf|env|bak|sql|log|yml|yaml)$ {
-        deny all;
-        access_log off;
-        log_not_found off;
-    }
-
-    # Cache static assets
-    location ~* \.(jpg|jpeg|png|gif|ico|css|js|svg|woff|woff2|ttf|eot)$ {
-        expires 30d;
-        add_header Cache-Control "public, no-transform";
-    }
-}
-EOF
-    chmod 644 "$default_site_conf"
-    log_info "App server configuration created at ${default_site_conf}"
+    install -m 644 "$src" "$dest"
+    log INFO "Installed ${dest}"
 }
 
-harden_permissions() {
-    log_info "Hardening file and directory permissions..."
-    
-    # Determine web server user
-    local web_user="www-data"
-    if ! id "$web_user" &>/dev/null; then
-        if id "nginx" &>/dev/null; then
-            web_user="nginx"
-        else
-            web_user="root"
-        fi
-    fi
-    
-    if [[ -d "$WEB_ROOT" ]]; then
-        chown -R "${web_user}:${web_user}" "$WEB_ROOT"
-        find "$WEB_ROOT" -type d -exec chmod 755 {} +
-        find "$WEB_ROOT" -type f -exec chmod 644 {} +
-        find "$WEB_ROOT" -name "*.sh" -exec chmod 750 {} +
-        log_info "Permissions hardened for ${WEB_ROOT} (User: ${web_user})"
-    fi
-}
-
-validate_nginx() {
-    log_info "Testing Nginx configuration syntax..."
-    if command -v nginx &>/dev/null; then
-        if nginx -t; then
-            log_info "Nginx configuration syntax is OK"
-        else
-            log_error "Nginx configuration test failed"
-            exit 1
-        fi
+web_user() {
+    # Amazon Linux 2023 / RHEL: nginx. Debian/Ubuntu: www-data.
+    if id nginx >/dev/null 2>&1; then echo nginx
+    elif id www-data >/dev/null 2>&1; then echo www-data
+    else echo root
     fi
 }
 
 main() {
-    log_info "=== APPLY SECURITY CONFIGURATION STARTED ==="
-    mkdir -p "$(dirname "$LOG_FILE")"
-    apply_nginx_security_conf
-    harden_permissions
-    validate_nginx
-    log_info "=== APPLY SECURITY CONFIGURATION COMPLETED ==="
+    mkdir -p "$(dirname "$LOG_FILE")" "$NGINX_CONF_DIR" "$NGINX_OPSDECK_DIR"
+    log INFO "=== APPLY SECURITY CONFIGURATION STARTED ==="
+
+    install_conf "${SRC_DIR}/security.conf" "${NGINX_CONF_DIR}/security.conf"
+    install_conf "${SRC_DIR}/app.conf" "${NGINX_CONF_DIR}/app.conf"
+
+    # env-server.inc is rendered by load_environment_config.sh. Make sure it
+    # exists so `nginx -t` never fails on a missing include.
+    [[ -f "${NGINX_OPSDECK_DIR}/env-server.inc" ]] || echo "# placeholder" >"${NGINX_OPSDECK_DIR}/env-server.inc"
+    [[ -f "${NGINX_CONF_DIR}/environment.conf" ]] || \
+        echo 'limit_req_zone $binary_remote_addr zone=req_limit:10m rate=10r/s;' >"${NGINX_CONF_DIR}/environment.conf"
+
+    local user
+    user="$(web_user)"
+    if [[ -d "$WEB_ROOT" ]]; then
+        chown -R "${user}:${user}" "$WEB_ROOT"
+        find "$WEB_ROOT" -type d -exec chmod 755 {} +
+        find "$WEB_ROOT" -type f -exec chmod 644 {} +
+        log INFO "Web root ownership set to ${user}"
+    fi
+
+    if command -v nginx >/dev/null 2>&1; then
+        nginx -t 2>&1 | tee -a "$LOG_FILE"
+        log INFO "nginx -t passed"
+    fi
+    log INFO "=== APPLY SECURITY CONFIGURATION COMPLETED ==="
 }
 
 main "$@"
