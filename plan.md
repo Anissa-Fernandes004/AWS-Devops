@@ -1,6 +1,6 @@
 # OpsDeck — AWS DevOps Platform Upgrade: Plan & Execution Guide
 
-> **Owner:** Smit · **Status:** Draft v2: zero-cost edition (plan only, nothing implemented yet) · **Date:** 2026-12-09
+> **Owner:** Anissa Fernandes · **Status:** Draft v2: zero-cost edition (plan only, nothing implemented yet) · **Date:** 2026-12-09
 > **Base:** this repo (`AWS-Devops`): CodePipeline → CodeBuild → CodeDeploy shipping a static Nginx site to EC2.
 > **Target repo:** `AWS-Devops-Project` (currently empty). Seed it from this repo in Phase 0.
 > **Hard constraint:** AWS Free Tier account, portfolio project, **$0 out of pocket**. Every design choice below is filtered through that.
@@ -179,7 +179,7 @@ flowchart TB
 - **Versions:** `required_version = ">= 1.10"`, `aws = "~> 6.0"`, commit `.terraform.lock.hcl`.
 - **State:** one S3 bucket (versioned, SSE-S3, public access blocked, TLS-only), key `opsdeck/<env>/terraform.tfstate`, **`use_lockfile = true`** (no DynamoDB lock table).
 - **Envs are directories**, not workspaces. `shared` holds the deploy artifacts bucket, dashboard and guardrails.
-- **Default tags:** `Project=opsdeck`, `Environment=<env>`, `ManagedBy=terraform`, `Owner=smit`, `TTL=<hours|never>`. Discovery, cost and the janitor all key off these.
+- **Default tags:** `Project=opsdeck`, `Environment=<env>`, `ManagedBy=terraform`, `Owner=anissa`, `TTL=<hours|never>`. Discovery, cost and the janitor all key off these.
 - **Free-tier guardrails coded in:** `instance_type` variable validation allows only `t3.micro`. `max_size` ≤ 3. `enable_alb` defaults false. EBS `delete_on_termination = true`. No EIPs. `ebs_optimized` and detailed monitoring off.
 - **Security baseline:** IMDSv2 required, EBS encrypted (AWS-managed key), SG rules by reference, exporters (9100/9113) only from `var.admin_cidr`, no port 22.
 - **CI:** `fmt -check`, `validate`, `tflint`, `trivy config`, `checkov`, plan as PR comment, `infracost` comment (free for public repos/CLI). Apply: `dev` on merge, `staging`/`prod` via GitHub Environments.
@@ -302,7 +302,7 @@ module "alb" {
 
 **Overview wireframe**
 ```
-┌ OpsDeck ───── [ dev ○ | staging ○ | PROD ● ]  ⌘K  ● live  ≈$0.40/day · 61% free hrs  Smit ▾ ┐
+┌ OpsDeck ───── [ dev ○ | staging ○ | PROD ● ]  ⌘K  ● live  ≈$0.40/day · 61% free hrs Anissa ▾ ┐
 │ ▸ Overview     ┌─ dev ───────────┐ ┌─ staging ───────┐ ┌─ prod ──────────────┐ │
 │   Infra        │ destroyed       │ │ up · TTL 2h14m  │ │ v1.4.1 9f8e7d6      │ │
 │   Deployments  │ [ Spin up ]     │ │ v1.4.2 a1b2c3d  │ │ 1/1 healthy · 41ms  │ │
