@@ -15,6 +15,7 @@ locals {
 
 # ---------------- Remote state bucket ----------------
 
+#trivy:ignore:AVD-AWS-0132 SSE-S3 on purpose: a customer-managed KMS key costs $1/month (zero-cost rule 2)
 resource "aws_s3_bucket" "state" {
   bucket = local.state_bucket
 
@@ -177,10 +178,34 @@ data "aws_iam_policy_document" "apply" {
       "scheduler:*",
       "cognito-idp:*",
       "ssm:*",
-      "s3:*",
       "budgets:*",
       "tag:GetResources",
     ]
+    resources = ["*"]
+  }
+
+  # S3 limited to opsdeck-* buckets (state, artifacts) instead of s3:*.
+  statement {
+    sid = "OpsDeckBucketsOnly"
+    actions = [
+      "s3:CreateBucket",
+      "s3:DeleteBucket",
+      "s3:DeleteBucketPolicy",
+      "s3:DeleteObject",
+      "s3:DeleteObjectVersion",
+      "s3:Get*",
+      "s3:List*",
+      "s3:Put*",
+    ]
+    resources = [
+      "arn:${local.partition}:s3:::opsdeck-*",
+      "arn:${local.partition}:s3:::opsdeck-*/*",
+    ]
+  }
+
+  statement {
+    sid       = "S3ListAllBuckets"
+    actions   = ["s3:ListAllMyBuckets"]
     resources = ["*"]
   }
 

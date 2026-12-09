@@ -14,6 +14,7 @@ variable "force_destroy" {
   default     = true
 }
 
+#trivy:ignore:AVD-AWS-0132 SSE-S3 on purpose: a customer-managed KMS key costs $1/month (zero-cost rule 2)
 resource "aws_s3_bucket" "this" {
   bucket        = var.name
   force_destroy = var.force_destroy
