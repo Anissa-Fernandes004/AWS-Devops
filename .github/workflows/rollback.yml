@@ -1,0 +1,40 @@
+name: Rollback
+
+# "Deploy previous release": redeploys an already-built revision from the
+# artifacts bucket through the same CodeDeploy hooks and gates. OpsDeck's
+# Releases page deep-links here. Prod still needs the production reviewer.
+
+on:
+  workflow_dispatch:
+    inputs:
+      env:
+        description: Environment
+        type: choice
+        options: [dev, staging, prod]
+        required: true
+      sha:
+        description: Short sha of the release to redeploy (see OpsDeck > Releases)
+        type: string
+        required: true
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validate sha
+        run: |
+          [[ "${{ inputs.sha }}" =~ ^[0-9a-f]{7}$ ]] || { echo "sha must be 7 hex chars"; exit 1; }
+
+  rollback:
+    needs: validate
+    uses: ./.github/workflows/_codedeploy.yml
+    with:
+      env: ${{ inputs.env }}
+      github_environment: ${{ inputs.env == 'prod' && 'production' || inputs.env }}
+      key: builds/${{ inputs.sha }}.zip
+      sha: ${{ inputs.sha }}
+    secrets: inherit

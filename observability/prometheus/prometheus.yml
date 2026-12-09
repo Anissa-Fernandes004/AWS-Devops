@@ -1,0 +1,60 @@
+global:
+  scrape_interval: 30s
+  evaluation_interval: 30s
+
+rule_files:
+  - /etc/prometheus/rules/*.yml
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ["alertmanager:9093"]
+
+scrape_configs:
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]
+
+  - job_name: node
+    ec2_sd_configs:
+      - region: ap-south-1
+        profile: opsdeck-readonly
+        port: 9100
+        filters:
+          - name: tag:Project
+            values: ["opsdeck"]
+          - name: instance-state-name
+            values: ["running"]
+    relabel_configs:
+      - source_labels: [__meta_ec2_tag_Environment]
+        target_label: env
+      - source_labels: [__meta_ec2_availability_zone]
+        target_label: az
+      - source_labels: [__meta_ec2_instance_id]
+        target_label: instance_id
+      - source_labels: [__meta_ec2_public_ip]
+        regex: (.+)
+        replacement: ${1}:9100
+        target_label: __address__
+
+  - job_name: nginx
+    ec2_sd_configs:
+      - region: ap-south-1
+        profile: opsdeck-readonly
+        port: 9113
+        filters:
+          - name: tag:Project
+            values: ["opsdeck"]
+          - name: instance-state-name
+            values: ["running"]
+    relabel_configs:
+      - source_labels: [__meta_ec2_tag_Environment]
+        target_label: env
+      - source_labels: [__meta_ec2_availability_zone]
+        target_label: az
+      - source_labels: [__meta_ec2_instance_id]
+        target_label: instance_id
+      - source_labels: [__meta_ec2_public_ip]
+        regex: (.+)
+        replacement: ${1}:9113
+        target_label: __address__

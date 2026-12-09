@@ -49,3 +49,6 @@ Skills/
 # Local-only tfvars with personal data (email)
 infra/bootstrap/terraform.tfvars
 **/.build/
+
+# Grafana admin password for the local stack
+observability/grafana/admin_password.txt

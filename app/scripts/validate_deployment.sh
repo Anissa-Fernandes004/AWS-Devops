@@ -11,7 +11,8 @@ IFS=$'\n\t'
 
 readonly LOG_FILE="/var/log/opsdeck/deployment-validation.log"
 readonly TARGET_URL="http://127.0.0.1"
-readonly SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+readonly SCRIPT_DIR
 readonly BUNDLE_HEALTH="${SCRIPT_DIR}/../site/healthz.json"
 readonly MAX_RETRIES=10
 readonly RETRY_INTERVAL=3

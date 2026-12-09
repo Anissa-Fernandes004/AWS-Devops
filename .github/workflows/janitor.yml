@@ -1,0 +1,76 @@
+name: Janitor
+
+# Nightly cost guard: destroys dev and staging, then reports anything still
+# running that should not be (non-prod instances, unattached volumes, EIPs,
+# load balancers). Uses GitHub Environment "janitor" (no reviewer).
+
+on:
+  schedule:
+    - cron: "30 18 * * *" # 00:00 IST
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+env:
+  AWS_REGION: ${{ vars.AWS_REGION || 'ap-south-1' }}
+  TF_VAR_name_suffix: ${{ vars.NAME_SUFFIX }}
+  TF_VAR_admin_cidr: ${{ secrets.ADMIN_CIDR }}
+
+jobs:
+  destroy-ephemeral:
+    if: vars.AWS_READY == 'true'
+    runs-on: ubuntu-latest
+    environment: janitor
+    strategy:
+      fail-fast: false
+      matrix:
+        env: [dev, staging]
+    defaults:
+      run:
+        working-directory: infra/envs/${{ matrix.env }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "~1.17"
+      - uses: aws-actions/configure-aws-credentials@v5
+        with:
+          role-to-assume: ${{ vars.AWS_APPLY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+      - run: terraform init -input=false -backend-config="bucket=${{ vars.TF_STATE_BUCKET }}" -backend-config="region=${{ env.AWS_REGION }}"
+      - run: terraform destroy -input=false -auto-approve
+
+  sweep:
+    needs: destroy-ephemeral
+    if: always() && vars.AWS_READY == 'true'
+    runs-on: ubuntu-latest
+    environment: janitor
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v5
+        with:
+          role-to-assume: ${{ vars.AWS_APPLY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+      - name: Report leftovers
+        run: |
+          set -euo pipefail
+          found=0
+          echo "## Janitor sweep" >> "$GITHUB_STEP_SUMMARY"
+          non_prod=$(aws ec2 describe-instances \
+            --filters Name=instance-state-name,Values=pending,running,stopped \
+            --query "Reservations[].Instances[?!(Tags[?Key=='Environment' && Value=='prod'])].InstanceId" --output text)
+          [ -n "$non_prod" ] && { echo "- Non-prod or untagged instances: $non_prod" >> "$GITHUB_STEP_SUMMARY"; found=1; }
+          vols=$(aws ec2 describe-volumes --filters Name=status,Values=available --query 'Volumes[].VolumeId' --output text)
+          [ -n "$vols" ] && { echo "- Unattached EBS volumes: $vols" >> "$GITHUB_STEP_SUMMARY"; found=1; }
+          eips=$(aws ec2 describe-addresses --query 'Addresses[].AllocationId' --output text)
+          [ -n "$eips" ] && { echo "- Elastic IPs: $eips" >> "$GITHUB_STEP_SUMMARY"; found=1; }
+          lbs=$(aws elbv2 describe-load-balancers --query 'LoadBalancers[].LoadBalancerName' --output text)
+          [ -n "$lbs" ] && { echo "- Load balancers: $lbs" >> "$GITHUB_STEP_SUMMARY"; found=1; }
+          nats=$(aws ec2 describe-nat-gateways --filter Name=state,Values=available --query 'NatGateways[].NatGatewayId' --output text)
+          [ -n "$nats" ] && { echo "- NAT gateways: $nats" >> "$GITHUB_STEP_SUMMARY"; found=1; }
+          if [ "$found" = 1 ]; then
+            echo "::error::Chargeable leftovers found, see the job summary"
+            exit 1
+          fi
+          echo "- Nothing chargeable left besides prod." >> "$GITHUB_STEP_SUMMARY"

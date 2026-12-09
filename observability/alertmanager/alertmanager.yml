@@ -1,0 +1,11 @@
+# Default: alerts are visible in the Alertmanager UI only. To get notified,
+# add a receiver (email/Discord/Slack webhook) and keep its secret in a
+# git-ignored file referenced with *_file settings.
+route:
+  receiver: ui-only
+  group_by: [alertname, env]
+  group_wait: 30s
+  repeat_interval: 4h
+
+receivers:
+  - name: ui-only

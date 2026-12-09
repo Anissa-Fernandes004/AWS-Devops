@@ -1,0 +1,30 @@
+groups:
+  - name: opsdeck
+    rules:
+      - alert: InstanceDown
+        expr: up{job=~"node|nginx"} == 0
+        for: 3m
+        labels: { severity: critical }
+        annotations:
+          summary: "{{ $labels.job }} on {{ $labels.instance_id }} ({{ $labels.env }}) is down"
+
+      - alert: HighCPU
+        expr: 100 - (avg by (env, instance_id) (rate(node_cpu_seconds_total{mode="idle"}[5m])) * 100) > 85
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "CPU above 85% on {{ $labels.instance_id }} ({{ $labels.env }})"
+
+      - alert: DiskFill
+        expr: (node_filesystem_avail_bytes{mountpoint="/",fstype!="tmpfs"} / node_filesystem_size_bytes{mountpoint="/",fstype!="tmpfs"}) < 0.15
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "Root disk under 15% free on {{ $labels.instance_id }} ({{ $labels.env }})"
+
+      - alert: NginxNotAccepting
+        expr: rate(nginx_connections_accepted[5m]) == 0 and on(instance_id) up{job="nginx"} == 1
+        for: 15m
+        labels: { severity: info }
+        annotations:
+          summary: "Nginx on {{ $labels.instance_id }} accepted no connections for 15m"

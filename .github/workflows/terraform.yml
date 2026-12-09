@@ -1,0 +1,94 @@
+name: Terraform
+
+# PRs: plan every root (read-only role). Manual: apply or destroy one env
+# through a GitHub Environment named infra-<env> (infra-prod needs a reviewer).
+# Runs only when AWS_READY is "true". Required repo variables: AWS_READY,
+# AWS_REGION, TF_STATE_BUCKET, AWS_PLAN_ROLE_ARN, AWS_APPLY_ROLE_ARN,
+# NAME_SUFFIX. Repo secret: ADMIN_CIDR (your IP as x.x.x.x/32).
+
+on:
+  pull_request:
+    paths: ["infra/**", "dashboard/api/**"]
+  workflow_dispatch:
+    inputs:
+      env:
+        type: choice
+        options: [dev, staging, prod, shared]
+        required: true
+      action:
+        type: choice
+        options: [plan, apply, destroy]
+        default: plan
+
+permissions:
+  contents: read
+  id-token: write
+  pull-requests: write
+
+env:
+  AWS_REGION: ${{ vars.AWS_REGION || 'ap-south-1' }}
+  TF_VAR_name_suffix: ${{ vars.NAME_SUFFIX }}
+  TF_VAR_admin_cidr: ${{ secrets.ADMIN_CIDR }}
+  TF_IN_AUTOMATION: "1"
+
+jobs:
+  plan:
+    if: github.event_name == 'pull_request' && vars.AWS_READY == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        env: [shared, dev, staging, prod]
+    defaults:
+      run:
+        working-directory: infra/envs/${{ matrix.env }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "~1.17"
+      - uses: aws-actions/configure-aws-credentials@v5
+        with:
+          role-to-assume: ${{ vars.AWS_PLAN_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+      - run: terraform init -input=false -backend-config="bucket=${{ vars.TF_STATE_BUCKET }}" -backend-config="region=${{ env.AWS_REGION }}"
+      - id: plan
+        run: terraform plan -input=false -no-color -lock=false -out=tfplan | tee plan.txt
+      - name: Summarise for PR
+        run: |
+          {
+            echo "### Terraform plan: \`${{ matrix.env }}\`"
+            echo '```'
+            grep -E '^(Plan:|No changes|  # )' plan.txt | head -60
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  manual:
+    if: github.event_name == 'workflow_dispatch' && vars.AWS_READY == 'true'
+    runs-on: ubuntu-latest
+    environment: infra-${{ inputs.env == 'shared' && 'prod' || inputs.env }}
+    defaults:
+      run:
+        working-directory: infra/envs/${{ inputs.env }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "~1.17"
+      - uses: aws-actions/configure-aws-credentials@v5
+        with:
+          role-to-assume: ${{ inputs.action == 'plan' && vars.AWS_PLAN_ROLE_ARN || vars.AWS_APPLY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+      - run: terraform init -input=false -backend-config="bucket=${{ vars.TF_STATE_BUCKET }}" -backend-config="region=${{ env.AWS_REGION }}"
+      - name: ${{ inputs.action }}
+        run: |
+          case "${{ inputs.action }}" in
+            plan)    terraform plan -input=false ;;
+            apply)   terraform apply -input=false -auto-approve && terraform output ;;
+            destroy) terraform destroy -input=false -auto-approve ;;
+          esac
+      - name: Cost reminder
+        if: inputs.action == 'apply' && inputs.env != 'prod' && inputs.env != 'shared'
+        run: |
+          echo "::warning::${{ inputs.env }} is now running (~\$0.016/h per instance incl. IPv4)." \
+            "The nightly janitor destroys it; or run this workflow with action=destroy."

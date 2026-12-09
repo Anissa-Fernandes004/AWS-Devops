@@ -4,5 +4,6 @@ rules:
   document-start: disable
   truthy: { allowed-values: ["true", "false", "on"] }
   comments: { min-spaces-from-content: 1 }
+  braces: { max-spaces-inside: 1 }
 ignore: |
   dashboard/web/node_modules/

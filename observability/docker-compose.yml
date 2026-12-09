@@ -1,0 +1,55 @@
+# Local monitoring stack (runs on your laptop, $0). plan.md section 5.6.
+#   cd observability && docker compose up -d
+#   Prometheus http://localhost:9090  Alertmanager http://localhost:9093  Grafana http://localhost:3000
+#
+# Prometheus discovers OpsDeck instances with ec2_sd_configs, using a READ-ONLY
+# AWS profile mounted from ~/.aws (profile name: opsdeck-readonly).
+# The instances' security group only lets your IP (admin_cidr) scrape 9100/9113.
+name: opsdeck-observability
+
+services:
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=7d
+      - --web.enable-lifecycle
+    ports: ["127.0.0.1:9090:9090"]
+    environment:
+      AWS_SHARED_CREDENTIALS_FILE: /aws/credentials
+      AWS_CONFIG_FILE: /aws/config
+    volumes:
+      - ./prometheus:/etc/prometheus:ro
+      - ${HOME:-~}/.aws:/aws:ro
+      - prometheus-data:/prometheus
+    restart: unless-stopped
+
+  alertmanager:
+    image: prom/alertmanager:v0.28.1
+    command: ["--config.file=/etc/alertmanager/alertmanager.yml"]
+    ports: ["127.0.0.1:9093:9093"]
+    volumes:
+      - ./alertmanager:/etc/alertmanager:ro
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana-oss:12.1.0
+    ports: ["127.0.0.1:3000:3000"]
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_SECURITY_ADMIN_PASSWORD__FILE: /run/secrets/grafana_admin_password
+    secrets: [grafana_admin_password]
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    restart: unless-stopped
+
+secrets:
+  grafana_admin_password:
+    file: ./grafana/admin_password.txt # git-ignored; create it before the first `up`
+
+volumes:
+  prometheus-data:
+  grafana-data:
