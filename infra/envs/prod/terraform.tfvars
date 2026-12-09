@@ -1,5 +1,5 @@
 # prod: the single always-on instance (~730 of the 750 free hours/month).
-name_suffix             = "changeme"
+name_suffix             = "givzx1"
 cidr                    = "10.30.0.0/16"
 ttl                     = "never"
 max_size                = 3
