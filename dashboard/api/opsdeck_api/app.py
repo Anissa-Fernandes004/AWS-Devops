@@ -146,7 +146,7 @@ def deployments_from_events(items: list[dict[str, Any]], limit: int = 20) -> lis
         if status in ("Succeeded", "Failed", "Stopped"):
             rec["completedAt"] = ts
             if status == "Failed":
-                rec["error"] = "Validation failed; previous release restored" if s(item, "application") == "ssm" else None
+                rec["error"] = "Failed validation; see the workflow log" if s(item, "application") == "ssm" else None
     return sorted(by_id.values(), key=lambda d: d["createdAt"] or "", reverse=True)[:limit]
 
 
