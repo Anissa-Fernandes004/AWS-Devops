@@ -69,11 +69,19 @@ resource "aws_dynamodb_table" "deploy_events" {
 
 # ---------------- Lambda packaging ----------------
 
+# The handler is opsdeck_api.app.handler, so the package directory must be
+# at the root of the zip (app.py uses relative imports).
 data "archive_file" "api" {
   type        = "zip"
-  source_dir  = "${var.api_source_dir}/opsdeck_api"
   output_path = "${path.root}/.build/opsdeck_api.zip"
-  excludes    = ["__pycache__"]
+
+  dynamic "source" {
+    for_each = fileset("${var.api_source_dir}/opsdeck_api", "*.py")
+    content {
+      content  = file("${var.api_source_dir}/opsdeck_api/${source.value}")
+      filename = "opsdeck_api/${source.value}"
+    }
+  }
 }
 
 # ---------------- IAM ----------------
