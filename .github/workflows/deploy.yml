@@ -73,7 +73,7 @@ jobs:
   deploy-dev:
     needs: build
     if: vars.AWS_READY == 'true'
-    uses: ./.github/workflows/_codedeploy.yml
+    uses: ./.github/workflows/_deploy.yml
     with:
       env: dev
       github_environment: dev
@@ -84,7 +84,7 @@ jobs:
   deploy-staging:
     needs: [build, deploy-dev]
     if: vars.AWS_READY == 'true'
-    uses: ./.github/workflows/_codedeploy.yml
+    uses: ./.github/workflows/_deploy.yml
     with:
       env: staging
       github_environment: staging
@@ -95,7 +95,7 @@ jobs:
   deploy-prod:
     needs: [build, deploy-staging]
     if: vars.AWS_READY == 'true'
-    uses: ./.github/workflows/_codedeploy.yml
+    uses: ./.github/workflows/_deploy.yml
     with:
       env: prod
       github_environment: production

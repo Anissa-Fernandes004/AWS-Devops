@@ -108,3 +108,9 @@ variable "nginx_exporter_version" {
   type        = string
   default     = "1.4.2"
 }
+
+variable "deploy_engine" {
+  description = "\"ssm\" or \"codedeploy\"; decides whether user data installs the CodeDeploy agent or pulls the last release from SSM."
+  type        = string
+  default     = "ssm"
+}

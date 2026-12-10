@@ -6,17 +6,21 @@ deployments, scaling, releases and cost. The goal is a portfolio project that co
 
 The full design, phases and trade-offs are in [plan.md](plan.md).
 
+> **Deploy engine.** AWS Free plan accounts can't use CodeDeploy (it returns `SubscriptionRequiredException`), so deploys run through
+> **SSM Run Command** by default (`deploy_engine = "ssm"`): `app/scripts/ssm_deploy.sh` runs the same `appspec.yml` hooks in order and
+> restores the previous release if validation fails. On a paid-plan account, set `deploy_engine = "codedeploy"` to use CodeDeploy instead.
+
 ```mermaid
 flowchart LR
   dev[git push] --> gha[GitHub Actions<br/>build once]
   gha -->|"&lt;sha&gt;.zip"| s3[(S3 artifacts)]
-  gha -->|OIDC| cd[CodeDeploy]
+  gha -->|OIDC| cd[SSM Run Command<br/>or CodeDeploy]
   cd --> d[dev ASG]
   cd --> s[staging ASG]
   cd -->|after approval| p[prod ASG]
   p -. alarms / failed validation .-> cd
   ui[OpsDeck UI<br/>GitHub Pages] --> api[Lambda function URL<br/>read-only]
-  api --> aws[(EC2 · ASG · CodeDeploy · Free Tier API)]
+  api --> aws[(EC2 · ASG · DynamoDB · Free Tier API)]
   prom[Prometheus + Grafana<br/>on your laptop] --> p
 ```
 
@@ -24,7 +28,7 @@ flowchart LR
 
 | Path | What it is |
 |---|---|
-| `app/` | The deployed site: `site/` (web root), `nginx/`, `scripts/` (CodeDeploy hooks), `config/<env>.env`, `appspec.yml` |
+| `app/` | The deployed site: `site/` (web root), `nginx/`, `scripts/` (deploy hooks, run by `ssm_deploy.sh` or CodeDeploy), `config/<env>.env`, `appspec.yml` |
 | `infra/bootstrap` | One-time setup: Terraform state bucket, GitHub OIDC roles, zero-spend budgets |
 | `infra/modules` | `network`, `compute`, `deploy`, `alb` (demo only), `artifacts`, `dashboard`, `guardrails` |
 | `infra/envs/{shared,dev,staging,prod}` | One Terraform root per environment |

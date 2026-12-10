@@ -1,7 +1,7 @@
 name: Rollback
 
 # "Deploy previous release": redeploys an already-built revision from the
-# artifacts bucket through the same CodeDeploy hooks and gates. OpsDeck's
+# artifacts bucket through the same deploy hooks and gates. OpsDeck's
 # Releases page deep-links here. Prod still needs the production reviewer.
 
 on:
@@ -31,7 +31,7 @@ jobs:
 
   rollback:
     needs: validate
-    uses: ./.github/workflows/_codedeploy.yml
+    uses: ./.github/workflows/_deploy.yml
     with:
       env: ${{ inputs.env }}
       github_environment: ${{ inputs.env == 'prod' && 'production' || inputs.env }}

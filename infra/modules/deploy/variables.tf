@@ -3,8 +3,19 @@ variable "env" {
   type        = string
 }
 
+variable "engine" {
+  description = "How releases reach the instances: \"ssm\" (SSM Run Command, works on Free plan accounts) or \"codedeploy\" (needs a paid-plan account)."
+  type        = string
+  default     = "ssm"
+
+  validation {
+    condition     = contains(["ssm", "codedeploy"], var.engine)
+    error_message = "engine must be \"ssm\" or \"codedeploy\"."
+  }
+}
+
 variable "asg_name" {
-  description = "Auto Scaling group that CodeDeploy deploys to."
+  description = "Auto Scaling group that receives deploys."
   type        = string
 }
 

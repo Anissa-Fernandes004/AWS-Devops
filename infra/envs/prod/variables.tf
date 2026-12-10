@@ -71,3 +71,9 @@ variable "enable_alb" {
   type        = bool
   default     = false
 }
+
+variable "deploy_engine" {
+  description = "\"ssm\" (SSM Run Command; works on AWS Free plan accounts) or \"codedeploy\" (paid-plan accounts)."
+  type        = string
+  default     = "ssm"
+}

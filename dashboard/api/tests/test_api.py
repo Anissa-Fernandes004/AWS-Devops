@@ -67,3 +67,26 @@ def test_topology_containment_and_edges():
 def test_ingest_maps_env_from_group():
     item = ingest.to_item({"time": "2026-12-09T10:00:00Z", "detail": {"deploymentGroup": "opsdeck-staging", "deploymentId": "d-1", "state": "SUCCESS"}})
     assert item["env"] == {"S": "staging"} and item["state"] == {"S": "SUCCESS"}
+
+
+def test_deployments_from_events_folds_start_and_end():
+    def ev(ts, did, state, app="ssm"):
+        return {"env": {"S": "prod"}, "ts": {"S": ts}, "deployment_id": {"S": did}, "state": {"S": state},
+                "application": {"S": app}, "key": {"S": "builds/abc1234.zip"}, "creator": {"S": "anissa"}}
+
+    items = [
+        ev("2026-12-10T08:05:00Z", "cmd-2", "Failed"),
+        ev("2026-12-10T08:04:00Z", "cmd-2", "InProgress"),
+        ev("2026-12-10T08:01:00Z", "cmd-1", "Succeeded"),
+        ev("2026-12-10T08:00:00Z", "cmd-1", "InProgress"),
+        ev("2026-12-09T10:00:00Z", "d-XYZ", "SUCCESS", app="opsdeck-prod"),
+    ]
+    out = app.deployments_from_events(items)
+    assert [d["id"] for d in out] == ["cmd-2", "cmd-1", "d-XYZ"]
+    assert out[0]["status"] == "Failed" and out[0]["error"]
+    assert out[1] == {
+        "id": "cmd-1", "status": "Succeeded", "createdAt": "2026-12-10T08:00:00Z",
+        "completedAt": "2026-12-10T08:01:00Z", "creator": "anissa", "key": "builds/abc1234.zip",
+        "rollbackOf": None, "error": None,
+    }
+    assert out[2]["status"] == "Succeeded"

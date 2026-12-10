@@ -34,6 +34,7 @@ module "compute" {
   enable_scaling_policies = var.enable_scaling_policies
   health_check_type       = var.enable_alb ? "ELB" : "EC2"
   instance_tags           = local.tags
+  deploy_engine           = var.deploy_engine
 }
 
 module "alb" {
@@ -49,6 +50,7 @@ module "alb" {
 module "deploy" {
   source                 = "../../modules/deploy"
   env                    = local.env
+  engine                 = var.deploy_engine
   asg_name               = module.compute.asg_name
   deployment_config_name = var.deployment_config_name
   enable_alarms          = var.enable_rollback_alarms

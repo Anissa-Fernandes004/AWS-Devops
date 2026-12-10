@@ -114,6 +114,11 @@ flowchart TB
 1. **One always-on instance, everything else is ephemeral.** `prod` = 1× t3.micro 24/7 (≈ 730 h). That alone uses the legacy 750 h budget, so **every other instance-hour must be short-lived**: dev/staging and scaling bursts are measured in hours, and a nightly janitor destroys leftovers.
 2. **Build once, promote the same artifact.** GitHub Actions builds `<sha>.zip` once and uploads it to S3. The same object is deployed to dev → staging → prod (GitHub Environments with required reviewer on prod).
 3. **CodeDeploy is attached to the ASG**, so scale-out instances get the last good revision automatically.
+   > **Update (Dec 2026):** CodeDeploy is not available on AWS **Free plan** accounts (`SubscriptionRequiredException`). The deploy module
+   > now has `engine = "ssm" | "codedeploy"`, default `ssm`: GitHub Actions sends `AWS-RunShellScript` via SSM Run Command (free), and
+   > `app/scripts/ssm_deploy.sh` runs the appspec hooks in order with an on-instance rollback to the previous release. The last good
+   > release is stored at `/opsdeck/<env>/app/release`, and user data installs it on scale-out instances. Deploy history goes to the
+   > `deploy_events` table from the workflow. Alarm-triggered auto-rollback remains CodeDeploy-only.
 4. **No load balancer by default, honestly stated.** Autoscaling is demonstrated on CPU and network-in. The traffic test round-robins across instance IPs from k6 (client-side balancing). If you want a real ALB in the recording, flip `enable_alb = true` for the demo hour and destroy it after.
 5. **Health gates without an ALB:** the `ValidateService` hook, a bake-window prober Lambda hitting `/healthz` on every instance (it must return the new sha), and CloudWatch alarms (`StatusCheckFailed`, CPU > 90%) wired to CodeDeploy auto-rollback.
 6. **Snapshot mode** keeps the portfolio demo alive with $0 AWS spend (§5.9).

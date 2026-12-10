@@ -112,6 +112,7 @@ resource "aws_launch_template" "this" {
     env                    = var.env
     node_exporter_version  = var.node_exporter_version
     nginx_exporter_version = var.nginx_exporter_version
+    deploy_engine          = var.deploy_engine
   }))
 
   tag_specifications {

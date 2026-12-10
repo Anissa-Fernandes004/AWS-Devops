@@ -5,8 +5,9 @@ Push to `main`. `deploy.yml` builds `<sha>.zip` once, uploads it to S3 and deplo
 for a reviewer on the `production` environment before prod. Watch it in OpsDeck under Deployments.
 
 ## Roll back
-- Automatic: a failed `ValidateService` hook (wrong `/healthz` sha, missing headers, no HTTP 200) or a firing prod alarm makes CodeDeploy
-  redeploy the last good revision.
+- Automatic: a failed `ValidateService` hook (wrong `/healthz` sha, missing headers, no HTTP 200) makes `ssm_deploy.sh` reinstall the
+  previous release on that instance and fail the workflow (with `deploy_engine = "codedeploy"`, CodeDeploy redeploys the last good
+  revision, also on a firing prod alarm).
 - Manual: in OpsDeck, Releases, copy the short sha of a good release. Run the **Rollback** workflow with that sha and the environment.
 
 ## Spin an environment up or down

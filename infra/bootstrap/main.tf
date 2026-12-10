@@ -257,7 +257,7 @@ resource "aws_iam_role_policy" "apply" {
   policy = data.aws_iam_policy_document.apply.json
 }
 
-# deploy: upload revisions, start/monitor CodeDeploy, write the release registry.
+# deploy: upload revisions, start/monitor CodeDeploy or SSM deploys, write the release registry.
 data "aws_iam_policy_document" "deploy" {
   statement {
     actions   = ["s3:PutObject", "s3:GetObject", "s3:GetObjectVersion", "s3:ListBucket"]
@@ -276,6 +276,42 @@ data "aws_iam_policy_document" "deploy" {
     ]
     resources = ["*"]
   }
+
+  # SSM Run Command deploys (used on Free plan accounts, where CodeDeploy is
+  # unavailable): only the stock AWS-RunShellScript document, only on
+  # instances tagged Project=opsdeck.
+  statement {
+    sid       = "SsmRunShellScriptDocument"
+    actions   = ["ssm:SendCommand"]
+    resources = ["arn:${local.partition}:ssm:${var.aws_region}::document/AWS-RunShellScript"]
+  }
+  statement {
+    sid       = "SsmSendToOpsDeckInstances"
+    actions   = ["ssm:SendCommand"]
+    resources = ["arn:${local.partition}:ec2:${var.aws_region}:${local.account_id}:instance/*"]
+    condition {
+      test     = "StringEquals"
+      variable = "ssm:resourceTag/Project"
+      values   = ["opsdeck"]
+    }
+  }
+  # Record the last good release so scale-out instances can install it at boot.
+  statement {
+    sid       = "SsmRecordRelease"
+    actions   = ["ssm:PutParameter"]
+    resources = ["arn:${local.partition}:ssm:${var.aws_region}:${local.account_id}:parameter/opsdeck/*/app/release"]
+  }
+  statement {
+    sid = "SsmAndEc2Read"
+    actions = [
+      "ssm:ListCommands",
+      "ssm:ListCommandInvocations",
+      "ssm:GetCommandInvocation",
+      "ec2:DescribeInstances",
+    ]
+    resources = ["*"]
+  }
+
   statement {
     actions   = ["dynamodb:PutItem", "dynamodb:UpdateItem", "dynamodb:GetItem", "dynamodb:Query"]
     resources = ["arn:${local.partition}:dynamodb:${var.aws_region}:${local.account_id}:table/opsdeck-*"]

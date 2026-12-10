@@ -1,0 +1,148 @@
+name: _deploy (reusable)
+
+# Deploys one S3 revision to every running instance of one environment's ASG
+# through SSM Run Command, and waits. On each instance app/scripts/ssm_deploy.sh
+# runs the appspec.yml hooks in order and restores the previous release if any
+# hook (including the /healthz sha check) fails.
+#
+# Why SSM rather than CodeDeploy: CodeDeploy returns SubscriptionRequiredException
+# on AWS Free plan accounts. SSM Run Command is free, and the instances already
+# run the SSM agent (AmazonSSMManagedInstanceCore).
+#
+# Skips cleanly when the environment is not up (dev/staging are ephemeral).
+
+on:
+  workflow_call:
+    inputs:
+      env:
+        type: string
+        required: true
+      github_environment:
+        type: string
+        required: true
+      key:
+        type: string
+        required: true
+      sha:
+        type: string
+        required: true
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.github_environment }}
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION || 'ap-south-1' }}
+      ASG: opsdeck-${{ inputs.env }}
+      ENV_NAME: ${{ inputs.env }}
+      SHA: ${{ inputs.sha }}
+      KEY: ${{ inputs.key }}
+      BUCKET: ${{ vars.ARTIFACTS_BUCKET }}
+      EVENTS_TABLE: opsdeck-deploy-events
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v5
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Is ${{ inputs.env }} up?
+        id: up
+        run: |
+          ids=$(aws ec2 describe-instances \
+            --filters "Name=tag:aws:autoscaling:groupName,Values=${ASG}" "Name=instance-state-name,Values=running" \
+            --query 'Reservations[].Instances[].InstanceId' --output text | xargs)
+          if [[ -n "$ids" ]]; then
+            echo "up=true" >> "$GITHUB_OUTPUT"
+            echo "instances=${ids}" >> "$GITHUB_OUTPUT"
+            echo "Targets: ${ids}"
+          else
+            echo "up=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::${ENV_NAME} has no running instances; skipping (run terraform.yml apply to spin it up)."
+          fi
+
+      - name: Send deploy command
+        if: steps.up.outputs.up == 'true'
+        id: send
+        env:
+          INSTANCES: ${{ steps.up.outputs.instances }}
+        run: |
+          [[ "$SHA" =~ ^[0-9a-f]{7}$ ]] || { echo "bad sha"; exit 1; }
+          read -r -a targets <<< "$INSTANCES"
+          # shellcheck disable=SC2016  # $work expands on the instance, not here
+          params=$(jq -n --arg b "$BUCKET" --arg k "$KEY" --arg s "$SHA" '{
+            executionTimeout: ["600"],
+            commands: [
+              "set -euo pipefail",
+              "work=$(mktemp -d)",
+              "trap \"rm -rf $work\" EXIT",
+              "aws s3 cp \"s3://\($b)/\($k)\" \"$work/bundle.zip\" --only-show-errors",
+              "python3 -m zipfile -e \"$work/bundle.zip\" \"$work/bundle\"",
+              "bash \"$work/bundle/scripts/ssm_deploy.sh\" \"$work/bundle\" \($s)"
+            ]}')
+          cid=$(aws ssm send-command \
+            --document-name AWS-RunShellScript \
+            --instance-ids "${targets[@]}" \
+            --comment "OpsDeck ${SHA} to ${ENV_NAME} (run ${GITHUB_RUN_ID})" \
+            --max-concurrency 1 --max-errors 0 \
+            --parameters "$params" \
+            --query Command.CommandId --output text)
+          echo "id=${cid}" >> "$GITHUB_OUTPUT"
+          echo "Command ${cid} sent to ${#targets[@]} instance(s), one at a time"
+          aws dynamodb put-item --table-name "$EVENTS_TABLE" --item "$(jq -n \
+            --arg env "$ENV_NAME" --arg ts "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg id "$cid" \
+            --arg key "$KEY" --arg actor "$GITHUB_ACTOR" '{
+              env: {S: $env}, ts: {S: $ts}, deployment_id: {S: $id}, state: {S: "InProgress"},
+              application: {S: "ssm"}, group: {S: ("opsdeck-" + $env)}, key: {S: $key}, creator: {S: $actor}}')"
+
+      - name: Wait for every instance
+        if: steps.up.outputs.up == 'true'
+        id: wait
+        env:
+          CID: ${{ steps.send.outputs.id }}
+        run: |
+          status=Pending
+          for _ in $(seq 1 90); do
+            status=$(aws ssm list-commands --command-id "$CID" --query 'Commands[0].Status' --output text)
+            case "$status" in
+              Pending|InProgress|Delayed) sleep 10 ;;
+              *) break ;;
+            esac
+          done
+          echo "Command status: ${status}"
+          for iid in $(aws ssm list-command-invocations --command-id "$CID" --query 'CommandInvocations[].InstanceId' --output text); do
+            echo "::group::${iid}"
+            aws ssm get-command-invocation --command-id "$CID" --instance-id "$iid" \
+              --query '[Status,StandardOutputContent,StandardErrorContent]' --output text || true
+            echo "::endgroup::"
+          done
+          result=Failed
+          [[ "$status" == "Success" ]] && result=Succeeded
+          echo "result=${result}" >> "$GITHUB_OUTPUT"
+          [[ "$result" == "Succeeded" ]]
+
+      - name: Record last good release for scale-out instances
+        if: steps.wait.outputs.result == 'Succeeded'
+        run: |
+          aws ssm put-parameter --name "/opsdeck/${ENV_NAME}/app/release" --type String --overwrite \
+            --value "${BUCKET} ${KEY} ${SHA}" >/dev/null
+
+      - name: Record result
+        if: always() && steps.send.outputs.id != ''
+        env:
+          CID: ${{ steps.send.outputs.id }}
+          RESULT: ${{ steps.wait.outputs.result || 'Failed' }}
+        run: |
+          aws dynamodb put-item --table-name "$EVENTS_TABLE" --item "$(jq -n \
+            --arg env "$ENV_NAME" --arg ts "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg id "$CID" --arg st "$RESULT" \
+            --arg key "$KEY" --arg actor "$GITHUB_ACTOR" '{
+              env: {S: $env}, ts: {S: $ts}, deployment_id: {S: $id}, state: {S: $st},
+              application: {S: "ssm"}, group: {S: ("opsdeck-" + $env)}, key: {S: $key}, creator: {S: $actor}}')"
+          aws dynamodb update-item --table-name opsdeck-releases \
+            --key "{\"sha\":{\"S\":\"${SHA}\"}}" \
+            --update-expression "SET #e = :d" \
+            --expression-attribute-names "{\"#e\":\"deployed_${ENV_NAME}\"}" \
+            --expression-attribute-values "{\":d\":{\"S\":\"${CID}:${RESULT}\"}}"

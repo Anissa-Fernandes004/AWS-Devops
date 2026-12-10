@@ -1,10 +1,16 @@
-# CodeDeploy application + deployment group on the ASG, with auto-rollback.
-# Cost: CodeDeploy to EC2 is free. Up to 2 CloudWatch alarms (10 are free).
+# Deploy plumbing for one environment.
+#   engine = "ssm":        no AWS resources needed beyond the instance role's SSM
+#                          access; .github/workflows/_deploy.yml drives deploys
+#                          with SSM Run Command. Works on AWS Free plan accounts.
+#   engine = "codedeploy": CodeDeploy application + deployment group on the ASG,
+#                          with auto-rollback. Needs a paid-plan account.
+# Cost: both are free. Up to 2 CloudWatch alarms (10 are free).
 
 data "aws_partition" "current" {}
 
 locals {
-  name = "opsdeck-${var.env}"
+  name          = "opsdeck-${var.env}"
+  codedeploy_on = var.engine == "codedeploy" ? 1 : 0
 }
 
 data "aws_iam_policy_document" "assume_codedeploy" {
@@ -18,16 +24,22 @@ data "aws_iam_policy_document" "assume_codedeploy" {
 }
 
 resource "aws_iam_role" "codedeploy" {
+  count = local.codedeploy_on
+
   name               = "${local.name}-codedeploy"
   assume_role_policy = data.aws_iam_policy_document.assume_codedeploy.json
 }
 
 resource "aws_iam_role_policy_attachment" "codedeploy" {
-  role       = aws_iam_role.codedeploy.name
+  count = local.codedeploy_on
+
+  role       = aws_iam_role.codedeploy[0].name
   policy_arn = "arn:${data.aws_partition.current.partition}:iam::aws:policy/service-role/AWSCodeDeployRole"
 }
 
 resource "aws_codedeploy_app" "this" {
+  count = local.codedeploy_on
+
   name             = local.name
   compute_platform = "Server"
 }
@@ -65,9 +77,11 @@ resource "aws_cloudwatch_metric_alarm" "cpu_high" {
 }
 
 resource "aws_codedeploy_deployment_group" "this" {
-  app_name               = aws_codedeploy_app.this.name
+  count = local.codedeploy_on
+
+  app_name               = aws_codedeploy_app.this[0].name
   deployment_group_name  = local.name
-  service_role_arn       = aws_iam_role.codedeploy.arn
+  service_role_arn       = aws_iam_role.codedeploy[0].arn
   deployment_config_name = var.deployment_config_name
   autoscaling_groups     = [var.asg_name]
 

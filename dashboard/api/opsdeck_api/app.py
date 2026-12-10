@@ -101,37 +101,68 @@ def get_topology(query: dict[str, str]) -> dict[str, Any]:  # pragma: no cover -
     return _cached(f"topology:{env}", load)
 
 
+_STATE_MAP = {
+    # CodeDeploy EventBridge states (written by ingest.py)
+    "START": "InProgress",
+    "SUCCESS": "Succeeded",
+    "FAILURE": "Failed",
+    "STOP": "Stopped",
+    "READY": "Ready",
+}
+
+
+def deployments_from_events(items: list[dict[str, Any]], limit: int = 20) -> list[dict[str, Any]]:
+    """Fold deploy_events rows (newest first) into one record per deployment id.
+
+    Rows come from two writers with the same schema: the ingest Lambda (CodeDeploy
+    events) and .github/workflows/_deploy.yml (SSM deploys).
+    """
+
+    def s(item: dict[str, Any], key: str) -> str | None:
+        return item.get(key, {}).get("S")
+
+    by_id: dict[str, dict[str, Any]] = {}
+    for item in sorted(items, key=lambda i: s(i, "ts") or ""):
+        did = s(item, "deployment_id")
+        if not did:
+            continue
+        state = s(item, "state") or ""
+        status = _STATE_MAP.get(state, state)
+        ts = s(item, "ts")
+        rec = by_id.setdefault(
+            did,
+            {
+                "id": did,
+                "status": status,
+                "createdAt": ts,
+                "completedAt": None,
+                "creator": s(item, "creator"),
+                "key": s(item, "key"),
+                "rollbackOf": None,
+                "error": None,
+            },
+        )
+        rec["status"] = status
+        if status in ("Succeeded", "Failed", "Stopped"):
+            rec["completedAt"] = ts
+            if status == "Failed":
+                rec["error"] = "Validation failed; previous release restored" if s(item, "application") == "ssm" else None
+    return sorted(by_id.values(), key=lambda d: d["createdAt"] or "", reverse=True)[:limit]
+
+
 def get_deployments(query: dict[str, str]) -> dict[str, Any]:  # pragma: no cover - AWS calls
     env = _env_param(query)
 
     def load() -> dict[str, Any]:
-        cd = _client("codedeploy")
-        app = f"{PROJECT}-{env}"
-        try:
-            ids = cd.list_deployments(applicationName=app, deploymentGroupName=app)["deployments"][:20]
-        except cd.exceptions.ApplicationDoesNotExistException:
-            return {"env": env, "deployments": []}
-        if not ids:
-            return {"env": env, "deployments": []}
-        infos = cd.batch_get_deployments(deploymentIds=ids)["deploymentsInfo"]
-        out = []
-        for d in sorted(infos, key=lambda x: x["createTime"], reverse=True):
-            rev = d.get("revision", {}).get("s3Location", {})
-            out.append(
-                {
-                    "id": d["deploymentId"],
-                    "status": d["status"],
-                    "createdAt": d["createTime"].isoformat(),
-                    "completedAt": d["completeTime"].isoformat() if d.get("completeTime") else None,
-                    "creator": d.get("creator"),
-                    "key": rev.get("key"),
-                    "version": rev.get("version"),
-                    "rollbackOf": d.get("rollbackInfo", {}).get("rollbackTriggeringDeploymentId"),
-                    "error": d.get("errorInformation", {}).get("message"),
-                    "overview": d.get("deploymentOverview", {}),
-                }
-            )
-        return {"env": env, "deployments": out}
+        res = _client("dynamodb").query(
+            TableName=EVENTS_TABLE,
+            KeyConditionExpression="#e = :e",
+            ExpressionAttributeNames={"#e": "env"},
+            ExpressionAttributeValues={":e": {"S": env}},
+            ScanIndexForward=False,
+            Limit=100,
+        )
+        return {"env": env, "deployments": deployments_from_events(res.get("Items", []))}
 
     return _cached(f"deployments:{env}", load, ttl=10)
 
