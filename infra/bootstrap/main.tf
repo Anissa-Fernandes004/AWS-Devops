@@ -10,7 +10,9 @@ locals {
   account_id   = data.aws_caller_identity.current.account_id
   partition    = data.aws_partition.current.partition
   state_bucket = "opsdeck-tfstate-${var.name_suffix}"
-  repo_sub     = "repo:${var.github_repository}"
+  # GitHub now issues immutable OIDC subjects ("repo:owner@<id>/name@<id>:...")
+  # for this repo; fall back to the legacy "repo:owner/name" form if unset.
+  repo_sub = var.github_oidc_sub_prefix != null ? var.github_oidc_sub_prefix : "repo:${var.github_repository}"
 }
 
 # ---------------- Remote state bucket ----------------

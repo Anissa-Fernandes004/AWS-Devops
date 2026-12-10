@@ -16,6 +16,12 @@ variable "github_repository" {
   default     = "Anissa-Fernandes004/AWS-Devops-Project"
 }
 
+variable "github_oidc_sub_prefix" {
+  description = "OIDC sub prefix GitHub issues for the repo. Read it with: gh api repos/<owner>/<repo>/actions/oidc/customization/sub (sub_claim_prefix). null = legacy repo:<owner>/<name>."
+  type        = string
+  default     = "repo:Anissa-Fernandes004@116260770/AWS-Devops-Project@1490014161"
+}
+
 variable "name_suffix" {
   description = "Short random-ish suffix that makes S3 bucket names globally unique (lowercase letters/digits)."
   type        = string
