@@ -50,12 +50,12 @@ export function shaFromKey(key: string | undefined | null): string | null {
   return m ? m[1] : null;
 }
 
-/** Release registry value "d-ABC123:success" -> { id, ok } */
+/** Release registry value "<deploy id>:Succeeded" (SSM) or ":success" (CodeDeploy) -> { id, ok } */
 export function parseDeployMark(mark: string | undefined): { id: string; ok: boolean } | null {
   if (!mark) return null;
   const idx = mark.lastIndexOf(":");
   if (idx < 0) return { id: mark, ok: true };
-  return { id: mark.slice(0, idx), ok: mark.slice(idx + 1) === "success" };
+  return { id: mark.slice(0, idx), ok: /^(success|succeeded)$/i.test(mark.slice(idx + 1)) };
 }
 
 export const ENV_LABEL: Record<Env, string> = { dev: "dev", staging: "staging", prod: "prod" };

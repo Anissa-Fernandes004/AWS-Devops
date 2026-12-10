@@ -30,6 +30,7 @@ describe("format", () => {
 
   it("parseDeployMark", () => {
     expect(parseDeployMark("d-ABC:success")).toEqual({ id: "d-ABC", ok: true });
+    expect(parseDeployMark("5324183c:Succeeded")).toEqual({ id: "5324183c", ok: true });
     expect(parseDeployMark("d-ABC:failure")).toEqual({ id: "d-ABC", ok: false });
     expect(parseDeployMark(undefined)).toBeNull();
   });

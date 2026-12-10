@@ -204,7 +204,12 @@ def get_scaling(query: dict[str, str]) -> dict[str, Any]:  # pragma: no cover - 
         series = {
             r["Id"]: [{"t": t.isoformat(), "v": v} for t, v in sorted(zip(r["Timestamps"], r["Values"]))] for r in res["MetricDataResults"]
         }
-        acts = _client("autoscaling").describe_scaling_activities(AutoScalingGroupName=asg_name, MaxRecords=20).get("Activities", [])
+        try:
+            acts = _client("autoscaling").describe_scaling_activities(AutoScalingGroupName=asg_name, MaxRecords=20).get("Activities", [])
+        except Exception as exc:  # a destroyed dev/staging environment has no ASG
+            if getattr(exc, "response", {}).get("Error", {}).get("Code") != "ValidationError":
+                raise
+            acts = []
         activities = [{"t": a["StartTime"].isoformat(), "status": a["StatusCode"], "description": a["Description"], "cause": a["Cause"]} for a in acts]
         return {"env": env, "series": series, "activities": activities}
 
