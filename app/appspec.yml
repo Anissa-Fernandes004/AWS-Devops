@@ -1,0 +1,78 @@
+# AWS CodeDeploy application specification (EC2/on-premises)
+# The deployment bundle root is the app/ directory (see .github/workflows/deploy.yml).
+#
+# Fixes from the plan.md audit:
+#   A2: only site/ goes into the web root. Scripts, config and nginx files go to /opt/opsdeck.
+#   A3: Amazon Linux 2023 runs Nginx as nginx:nginx (www-data does not exist there).
+#   A5: no ApplicationStop hook. Files are swapped in place and Nginx is reloaded, not stopped.
+version: 0.0
+os: linux
+
+files:
+  - source: site
+    destination: /var/www/html
+  - source: nginx
+    destination: /opt/opsdeck/nginx
+  - source: config
+    destination: /opt/opsdeck/config
+  - source: scripts
+    destination: /opt/opsdeck/scripts
+
+file_exists_behavior: OVERWRITE
+
+permissions:
+  - object: /var/www/html
+    owner: nginx
+    group: nginx
+    mode: 644
+    type:
+      - file
+  - object: /var/www/html
+    owner: nginx
+    group: nginx
+    mode: 755
+    type:
+      - directory
+  - object: /opt/opsdeck
+    owner: root
+    group: root
+    mode: 640
+    type:
+      - file
+  - object: /opt/opsdeck/scripts
+    pattern: "*.sh"
+    owner: root
+    group: root
+    mode: 750
+    type:
+      - file
+
+hooks:
+  BeforeInstall:
+    - location: scripts/validate_environment.sh
+      timeout: 300
+      runas: root
+    - location: scripts/backup_current_deployment.sh
+      timeout: 120
+      runas: root
+
+  AfterInstall:
+    - location: scripts/install_nginx.sh
+      timeout: 300
+      runas: root
+    - location: scripts/load_environment_config.sh
+      timeout: 120
+      runas: root
+    - location: scripts/apply_security_config.sh
+      timeout: 120
+      runas: root
+
+  ApplicationStart:
+    - location: scripts/start_nginx.sh
+      timeout: 180
+      runas: root
+
+  ValidateService:
+    - location: scripts/validate_deployment.sh
+      timeout: 180
+      runas: root

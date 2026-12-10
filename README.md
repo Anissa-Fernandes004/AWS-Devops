@@ -1,135 +1,75 @@
-# 🚀 AWS DevOps Real-Time Deployment | Dev → Pre-PROD → Production  
+# OpsDeck: a zero-cost AWS DevOps platform
 
-![AWS DevOps](https://img.shields.io/badge/AWS-DevOps-orange?style=for-the-badge&logo=amazon-aws&logoColor=white)
-![CI/CD](https://img.shields.io/badge/CI%2FCD-Pipeline-blue?style=for-the-badge&logo=github-actions&logoColor=white)
-![Nginx](https://img.shields.io/badge/Web%20Server-Nginx-green?style=for-the-badge&logo=nginx&logoColor=white)
-![License](https://img.shields.io/badge/License-MIT-yellow?style=for-the-badge)
-![Version](https://img.shields.io/badge/Version-2.1-brightgreen?style=for-the-badge)
+OpsDeck takes a single-instance CodeDeploy demo and turns it into a Terraform-managed, three-environment platform on the AWS Free Tier.
+It has health-gated deployments with automatic rollback, autoscaling, local monitoring, and a dashboard that shows topology,
+deployments, scaling, releases and cost. The goal is a portfolio project that costs **$0**.
 
-![AWS DevOps](https://imgur.com/YlMBIaa.png)  
+The full design, phases and trade-offs are in [plan.md](plan.md).
 
-## 📌 Overview  
-
-This repository provides a **production-ready, real-time AWS DevOps deployment pipeline** designed to automate application releases across three environments:  
-
-- **Development (Dev)** – Continuous integration, shell linting, and fast iteration  
-- **Pre-Production (Staging)** – Quality assurance, security scanning, and pre-release validation  
-- **Production (Prod)** – High-reliability deployment with zero downtime and automated rollbacks  
-
----
-
-## 🏗️ Architecture & Pipeline Flow
+> **Deploy engine.** AWS Free plan accounts can't use CodeDeploy (it returns `SubscriptionRequiredException`), so deploys run through
+> **SSM Run Command** by default (`deploy_engine = "ssm"`): `app/scripts/ssm_deploy.sh` runs the same `appspec.yml` hooks in order and
+> restores the previous release if validation fails. On a paid-plan account, set `deploy_engine = "codedeploy"` to use CodeDeploy instead.
 
 ```mermaid
 flowchart LR
-    A[Git Commit] --> B[AWS CodePipeline]
-    B --> C[AWS CodeBuild]
-    C -->|Artifacts & Metadata| D[AWS CodeDeploy]
-    D -->|ApplicationStop| E1[stop_nginx.sh]
-    D -->|BeforeInstall| E2[validate_environment.sh & backup_current_deployment.sh]
-    D -->|AfterInstall| E3[install_nginx.sh & apply_security_config.sh]
-    D -->|ApplicationStart| E4[start_nginx.sh]
-    D -->|ValidateService| E5[validate_deployment.sh]
-    E5 --> F[EC2 Production Target 🚀]
+  dev[git push] --> gha[GitHub Actions<br/>build once]
+  gha -->|"&lt;sha&gt;.zip"| s3[(S3 artifacts)]
+  gha -->|OIDC| cd[SSM Run Command<br/>or CodeDeploy]
+  cd --> d[dev ASG]
+  cd --> s[staging ASG]
+  cd -->|after approval| p[prod ASG]
+  p -. alarms / failed validation .-> cd
+  ui[OpsDeck UI<br/>GitHub Pages] --> api[Lambda function URL<br/>read-only]
+  api --> aws[(EC2 · ASG · DynamoDB · Free Tier API)]
+  prom[Prometheus + Grafana<br/>on your laptop] --> p
 ```
 
----
+## Repository layout
 
-## 🆕 Version 2.1 Enhancements
+| Path | What it is |
+|---|---|
+| `app/` | The deployed site: `site/` (web root), `nginx/`, `scripts/` (deploy hooks, run by `ssm_deploy.sh` or CodeDeploy), `config/<env>.env`, `appspec.yml` |
+| `infra/bootstrap` | One-time setup: Terraform state bucket, GitHub OIDC roles, zero-spend budgets |
+| `infra/modules` | `network`, `compute`, `deploy`, `alb` (demo only), `artifacts`, `dashboard`, `guardrails` |
+| `infra/envs/{shared,dev,staging,prod}` | One Terraform root per environment |
+| `dashboard/web` | OpsDeck UI (React, Vite, TypeScript, Tailwind) |
+| `dashboard/api` | Read-only API Lambda (Python 3.12) |
+| `observability/` | Prometheus, Alertmanager and Grafana for `docker compose` |
+| `.github/workflows` | CI, deploy, rollback, Terraform, nightly janitor, GitHub Pages |
+| `docs/runbooks` | How to deploy, roll back, scale, and what to do about a charge |
 
-✅ **CodeDeploy EC2 Lifecycle Compliance**: Standardized to official lifecycle hooks (`ApplicationStop`, `BeforeInstall`, `AfterInstall`, `ApplicationStart`, `ValidateService`).  
-✅ **CodeBuild Modernization**: Upgraded to Node.js 20 & Python 3.11 runtimes; eliminated invalid in-container `systemctl` calls in favor of static linting, YAML verification, and build metadata generation (`build-info.json`).  
-✅ **Nginx Security Hardening**: Validated `http` context headers, rate limiting zones (`limit_req_zone`), buffer overflow protections, and restricted file location rules.  
-✅ **Multi-Distro Script Support**: Scripts auto-detect and support Debian/Ubuntu (`apt-get`) and Amazon Linux 2023/RHEL (`dnf`/`yum`).  
-✅ **Automated Rollback & Backup**: `backup_current_deployment.sh` creates compressed backups of `/var/www/html` with automated 5-version retention.  
-✅ **Modern UI & Accessibility**: Glassmorphic, mobile-responsive web dashboard with real-time status indicators and JSON-LD SEO metadata.  
+## How it stays at $0
 
----
+- One always-on `t3.micro` (prod). Dev and staging are created on demand and destroyed every night by `janitor.yml`.
+- No NAT gateway, no load balancer (except a one-hour `enable_alb` demo), no Secrets Manager, no customer-managed KMS keys, no Elastic IPs.
+- GitHub Actions replaces CodePipeline/CodeBuild. A Lambda function URL replaces API Gateway. GitHub Pages hosts the UI.
+- Prometheus and Grafana run on your laptop, not on a second instance.
+- Zero-spend and $1 budgets email on the first cent. The Terraform apply role cannot create NAT gateways, EIPs, RDS, Secrets Manager secrets, KMS keys or any instance type except `t3.micro`.
+- Secrets are SSM Parameter Store SecureStrings (standard tier is free), never files in the repo.
 
-## 📋 Project Structure
+The only ongoing line items are the prod instance (~$8/month), its public IPv4 address (~$3.65/month) and 8 GB of gp3, which are covered by the legacy 12-month free tier or by the new free plan's credits.
 
-```
-├── appspec.yml                  # AWS CodeDeploy application specification
-├── buildspec.yml                # AWS CodeBuild build specification
-├── index.html                   # Modern application dashboard
-├── nginx-security.conf          # Nginx security hardening configuration
-├── environments/                # Environment-specific configuration profiles
-│   ├── dev.env                 # Development environment settings
-│   ├── staging.env             # Staging environment settings
-│   └── prod.env                # Production environment settings
-├── scripts/
-│   ├── stop_nginx.sh           # Hook: ApplicationStop (graceful shutdown)
-│   ├── validate_environment.sh # Hook: BeforeInstall (system & resource checks)
-│   ├── backup_current_deployment.sh # Hook: BeforeInstall (tar.gz backup & rotation)
-│   ├── install_nginx.sh        # Hook: AfterInstall (multi-distro install)
-│   ├── apply_security_config.sh# Hook: AfterInstall (Nginx conf & permissions)
-│   ├── start_nginx.sh          # Hook: ApplicationStart (service startup & checks)
-│   ├── validate_deployment.sh  # Hook: ValidateService (end-to-end HTTP/header tests)
-│   └── load_environment_config.sh # Environment configuration loader utility
-└── README.md                   # Project documentation
-```
+## Getting started
 
----
+Nothing here needs the AWS CLI. Terraform reads credentials from the environment.
 
-## 🔧 Deployment Hooks Breakdown
+1. **Look at it first.** `cd dashboard/web && npm install && npm run dev` opens the dashboard with sample data.
+2. **Bootstrap once** (needs an AWS account and an access key for an admin user, set as `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY`):
+   ```bash
+   cd infra/bootstrap
+   cp terraform.tfvars.example terraform.tfvars   # set name_suffix and your email
+   terraform init && terraform apply
+   ```
+   Confirm the budget subscription email that AWS sends.
+3. **Configure GitHub** (Settings, then Secrets and variables, then Actions):
+   variables `AWS_READY=true`, `AWS_REGION`, `NAME_SUFFIX`, `TF_STATE_BUCKET`, `AWS_PLAN_ROLE_ARN`, `AWS_APPLY_ROLE_ARN`, `AWS_DEPLOY_ROLE_ARN`, `ARTIFACTS_BUCKET`, `OPSDECK_API_URL`;
+   secret `ADMIN_CIDR` (your IP as `x.x.x.x/32`).
+   Environments: `dev`, `staging`, `production` (required reviewer), `infra-dev`, `infra-staging`, `infra-prod` (required reviewer), `janitor`.
+   Set `name_suffix` in each `infra/envs/*/terraform.tfvars`.
+4. **Create infrastructure** with the Terraform workflow: `shared`, then `prod` (and `dev`/`staging` when you need them).
+5. **Deploy** by pushing to `main`. The deploy workflow builds once and promotes dev, then staging, then prod after approval.
+6. **Record a snapshot** during a live demo with `OPSDECK_API_URL=... npm run snapshot` in `dashboard/web`, and commit it, so the Pages site keeps working after AWS is torn down.
 
-| CodeDeploy Hook | Script | Purpose | Timeout |
-|---|---|---|---|
-| `ApplicationStop` | `scripts/stop_nginx.sh` | Gracefully stops or reloads existing Nginx instance | 60s |
-| `BeforeInstall` (1) | `scripts/validate_environment.sh` | Verifies disk space, memory, root permissions, network | 300s |
-| `BeforeInstall` (2) | `scripts/backup_current_deployment.sh` | Archives previous web directory with rotation | 120s |
-| `AfterInstall` (1) | `scripts/install_nginx.sh` | Idempotent package install with retry and lock management | 300s |
-| `AfterInstall` (2) | `scripts/apply_security_config.sh` | Applies security configs, headers, and file permissions | 120s |
-| `ApplicationStart` | `scripts/start_nginx.sh` | Starts Nginx, enables on boot, and verifies socket | 180s |
-| `ValidateService` | `scripts/validate_deployment.sh` | Validates HTTP 200, HTML body, and security headers | 120s |
+## Credits
 
----
-
-## 🛠️ Configuration Management
-
-Load environment profiles on-demand:
-
-```bash
-# Load Development Profile
-./scripts/load_environment_config.sh dev
-
-# Load Staging Profile
-./scripts/load_environment_config.sh staging
-
-# Load Production Profile
-./scripts/load_environment_config.sh prod
-```
-
----
-
-## 🚀 Quick Start & Local Testing
-
-### Prerequisites
-- AWS Account with CodePipeline, CodeBuild, and CodeDeploy permissions
-- EC2 Instance with AWS CodeDeploy Agent installed
-- Git & Bash
-
-### Syntax & Build Dry-Run
-```bash
-# Verify all shell scripts
-for f in scripts/*.sh; do bash -n "$f" && echo "✅ $f valid"; done
-
-# Verify environment profiles
-for e in environments/*.env; do bash -n "$e" && echo "✅ $e valid"; done
-```
-
----
-
-## 🛠️ Author & Credits
-
-This project is built and maintained by **[Harshhaa](https://github.com/NotHarshhaa)** 💡.  
-
-- **GitHub**: [@NotHarshhaa](https://github.com/NotHarshhaa)  
-- **Blog**: [Hashnode](https://blog.prodevopsguy.xyz)  
-- **LinkedIn**: [Harshhaa](https://linkedin.com/in/harshhaa)  
-
----
-
-## 🔖 License
-
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
+Based on [AWS-DevOps_Real-Time_Deployment](https://github.com/NotHarshhaa/AWS-DevOps_Real-Time_Deployment) by NotHarshhaa (MIT). See [LICENSE](LICENSE).

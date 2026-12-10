@@ -1,0 +1,110 @@
+{
+ "env": "staging",
+ "nodes": [
+  {
+   "id": "vpc-0staexample",
+   "type": "vpc",
+   "label": "opsdeck-staging",
+   "data": {
+    "cidr": "10.20.0.0/16"
+   }
+  },
+  {
+   "id": "igw-0example",
+   "type": "igw",
+   "label": "Internet gateway",
+   "data": {}
+  },
+  {
+   "id": "vpc-0staexample:ap-south-1a",
+   "type": "az",
+   "label": "ap-south-1a",
+   "parent": "vpc-0staexample",
+   "data": {}
+  },
+  {
+   "id": "subnet-0sta0example",
+   "type": "subnet",
+   "label": "opsdeck-staging-public-ap-south-1a",
+   "parent": "vpc-0staexample:ap-south-1a",
+   "data": {
+    "cidr": "10.20.0.0/24",
+    "public": true
+   }
+  },
+  {
+   "id": "vpc-0staexample:ap-south-1b",
+   "type": "az",
+   "label": "ap-south-1b",
+   "parent": "vpc-0staexample",
+   "data": {}
+  },
+  {
+   "id": "subnet-0sta1example",
+   "type": "subnet",
+   "label": "opsdeck-staging-public-ap-south-1b",
+   "parent": "vpc-0staexample:ap-south-1b",
+   "data": {
+    "cidr": "10.20.1.0/24",
+    "public": true
+   }
+  },
+  {
+   "id": "asg:opsdeck-staging",
+   "type": "asg",
+   "label": "opsdeck-staging",
+   "data": {
+    "min": 1,
+    "desired": 1,
+    "max": 2
+   }
+  },
+  {
+   "id": "sg-0staexample",
+   "type": "sg",
+   "label": "opsdeck-staging-web",
+   "data": {
+    "rules": [
+     "80 from 0.0.0.0/0",
+     "9100 from admin /32",
+     "9113 from admin /32"
+    ]
+   }
+  },
+  {
+   "id": "i-0sta0sample0",
+   "type": "instance",
+   "label": "opsdeck-staging",
+   "parent": "subnet-0sta0example",
+   "data": {
+    "state": "running",
+    "status": "healthy",
+    "instanceType": "t3.micro",
+    "publicIp": "203.0.113.40",
+    "privateIp": "10.20.0.10",
+    "launchTime": "2026-12-09T09:30:00Z"
+   }
+  }
+ ],
+ "edges": [
+  {
+   "id": "igw->vpc",
+   "source": "igw-0example",
+   "target": "vpc-0staexample",
+   "label": "0.0.0.0/0"
+  },
+  {
+   "id": "asg:opsdeck-staging->i-0sta0sample0",
+   "source": "asg:opsdeck-staging",
+   "target": "i-0sta0sample0",
+   "label": "member"
+  },
+  {
+   "id": "sg-0staexample->i-0sta0sample0",
+   "source": "sg-0staexample",
+   "target": "i-0sta0sample0",
+   "label": "protects"
+  }
+ ],
+ "state": "running"
+}

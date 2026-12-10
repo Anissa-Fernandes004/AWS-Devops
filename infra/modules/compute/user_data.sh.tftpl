@@ -1,0 +1,96 @@
+#!/bin/bash
+# OpsDeck instance bootstrap (Amazon Linux 2023). Rendered by Terraform.
+# Installs Nginx, node_exporter, nginx-prometheus-exporter and (engine =
+# codedeploy) the CodeDeploy agent. The site arrives via a deploy, not user data:
+# with engine = ssm, a new instance (e.g. a scale-out) pulls the last good
+# release recorded in SSM at /opsdeck/<env>/app/release.
+set -euo pipefail
+exec > >(tee -a /var/log/opsdeck-user-data.log) 2>&1
+
+REGION="${region}"
+ENV_NAME="${env}"
+DEPLOY_ENGINE="${deploy_engine}"
+
+dnf install -y nginx wget tar
+
+# Placeholder page until the first CodeDeploy revision lands.
+mkdir -p /var/www/html /opt/opsdeck /etc/nginx/opsdeck
+echo "<html><body>OpsDeck ($${ENV_NAME}): waiting for first deployment</body></html>" > /var/www/html/index.html
+echo "$${ENV_NAME}" > /opt/opsdeck/ENVIRONMENT
+
+# Loopback stub_status so the exporter works before the first deploy.
+cat > /etc/nginx/conf.d/stub_status.conf <<'NGINX'
+server {
+    listen 127.0.0.1:8080;
+    location = /stub_status { stub_status; allow 127.0.0.1; deny all; }
+}
+NGINX
+systemctl enable --now nginx
+
+cd /tmp
+if [[ "$${DEPLOY_ENGINE}" == "codedeploy" ]]; then
+  # CodeDeploy agent from the regional bucket.
+  dnf install -y ruby
+  wget -q "https://aws-codedeploy-$${REGION}.s3.$${REGION}.amazonaws.com/latest/install"
+  chmod +x ./install
+  ./install auto
+  systemctl enable --now codedeploy-agent
+fi
+
+# node_exporter (port 9100, SG allows admin_cidr only). Drop collectors we never
+# chart, to keep series count low (matters for the Grafana Cloud free tier).
+useradd --system --no-create-home --shell /sbin/nologin node_exporter || true
+NE="node_exporter-${node_exporter_version}.linux-amd64"
+wget -q "https://github.com/prometheus/node_exporter/releases/download/v${node_exporter_version}/$${NE}.tar.gz"
+tar -xzf "$${NE}.tar.gz"
+install -m 755 "$${NE}/node_exporter" /usr/local/bin/node_exporter
+cat > /etc/systemd/system/node_exporter.service <<'UNIT'
+[Unit]
+Description=Prometheus node_exporter
+After=network-online.target
+[Service]
+User=node_exporter
+ExecStart=/usr/local/bin/node_exporter --collector.disable-defaults --collector.cpu --collector.meminfo --collector.filesystem --collector.netdev --collector.loadavg --collector.diskstats --collector.uname --collector.time
+Restart=on-failure
+[Install]
+WantedBy=multi-user.target
+UNIT
+
+# nginx-prometheus-exporter (port 9113).
+useradd --system --no-create-home --shell /sbin/nologin nginx_exporter || true
+NX="nginx-prometheus-exporter_${nginx_exporter_version}_linux_amd64"
+wget -q "https://github.com/nginx/nginx-prometheus-exporter/releases/download/v${nginx_exporter_version}/$${NX}.tar.gz"
+mkdir -p "$${NX}" && tar -xzf "$${NX}.tar.gz" -C "$${NX}"
+install -m 755 "$${NX}/nginx-prometheus-exporter" /usr/local/bin/nginx-prometheus-exporter
+cat > /etc/systemd/system/nginx_exporter.service <<'UNIT'
+[Unit]
+Description=NGINX Prometheus exporter
+After=nginx.service
+[Service]
+User=nginx_exporter
+ExecStart=/usr/local/bin/nginx-prometheus-exporter --nginx.scrape-uri=http://127.0.0.1:8080/stub_status
+Restart=on-failure
+[Install]
+WantedBy=multi-user.target
+UNIT
+
+systemctl daemon-reload
+systemctl enable --now node_exporter nginx_exporter
+
+# engine = ssm: install the last good release, if there is one, so scale-out
+# instances serve the same sha as the rest of the group. Never fails the boot.
+if [[ "$${DEPLOY_ENGINE}" == "ssm" ]]; then
+  release=$(aws ssm get-parameter --region "$${REGION}" --name "/opsdeck/$${ENV_NAME}/app/release" \
+    --query Parameter.Value --output text 2>/dev/null || true)
+  if [[ -n "$${release}" && "$${release}" != "None" ]]; then
+    read -r bucket key sha <<<"$${release}"
+    work=$(mktemp -d /tmp/opsdeck-release.XXXXXX)
+    if aws s3 cp "s3://$${bucket}/$${key}" "$${work}/bundle.zip" --region "$${REGION}" --only-show-errors &&
+      python3 -m zipfile -e "$${work}/bundle.zip" "$${work}/bundle"; then
+      bash "$${work}/bundle/scripts/ssm_deploy.sh" "$${work}/bundle" "$${sha}" || echo "Release $${sha} failed validation"
+    fi
+  else
+    echo "No release recorded yet; waiting for the first deploy"
+  fi
+fi
+echo "OpsDeck bootstrap complete for $${ENV_NAME}"

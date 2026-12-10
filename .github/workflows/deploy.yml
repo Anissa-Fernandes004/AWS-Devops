@@ -1,0 +1,107 @@
+name: Deploy
+
+# Build once, promote the same artifact: dev -> staging -> prod.
+# AWS steps run only when the repository variable AWS_READY is "true", so the
+# workflow is green on a fork or before infra/bootstrap is applied.
+# Required repo variables: AWS_READY, AWS_REGION, AWS_DEPLOY_ROLE_ARN, ARTIFACTS_BUCKET.
+# GitHub Environments: dev, staging, production (production has a required reviewer).
+
+on:
+  push:
+    branches: [main]
+    paths: ["app/**", ".github/workflows/deploy.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: ${{ vars.AWS_REGION || 'ap-south-1' }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    # The deploy role only trusts GitHub Environments, so the upload runs in
+    # "dev" (no reviewer). Prod still waits for the "production" reviewer.
+    environment: dev
+    outputs:
+      key: ${{ steps.pkg.outputs.key }}
+      sha: ${{ steps.pkg.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Package app/ as <sha>.zip
+        id: pkg
+        run: |
+          sha="${GITHUB_SHA::7}"
+          cat > app/site/healthz.json <<JSON
+          {"status":"ok","sha":"${sha}","commit":"${GITHUB_SHA}","run_id":"${GITHUB_RUN_ID}","built_at":"$(date -u +%Y-%m-%dT%H:%M:%SZ)"}
+          JSON
+          chmod +x app/scripts/*.sh
+          (cd app && zip -qr "../${sha}.zip" .)
+          echo "key=builds/${sha}.zip" >> "$GITHUB_OUTPUT"
+          echo "sha=${sha}" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bundle
+          path: "*.zip"
+          retention-days: 7
+      - name: Configure AWS
+        if: vars.AWS_READY == 'true'
+        uses: aws-actions/configure-aws-credentials@v5
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+      - name: Upload revision and register release
+        if: vars.AWS_READY == 'true'
+        env:
+          BUCKET: ${{ vars.ARTIFACTS_BUCKET }}
+          KEY: ${{ steps.pkg.outputs.key }}
+          SHA: ${{ steps.pkg.outputs.sha }}
+        run: |
+          version=$(aws s3api put-object --bucket "$BUCKET" --key "$KEY" --body "${SHA}.zip" --query VersionId --output text)
+          aws dynamodb put-item --table-name opsdeck-releases --item "{
+            \"sha\": {\"S\": \"${SHA}\"},
+            \"s3_key\": {\"S\": \"${KEY}\"},
+            \"s3_version_id\": {\"S\": \"${version}\"},
+            \"run_id\": {\"S\": \"${GITHUB_RUN_ID}\"},
+            \"created_at\": {\"S\": \"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"},
+            \"status\": {\"S\": \"built\"}
+          }"
+
+  deploy-dev:
+    needs: build
+    if: vars.AWS_READY == 'true'
+    uses: ./.github/workflows/_deploy.yml
+    with:
+      env: dev
+      github_environment: dev
+      key: ${{ needs.build.outputs.key }}
+      sha: ${{ needs.build.outputs.sha }}
+    secrets: inherit
+
+  deploy-staging:
+    needs: [build, deploy-dev]
+    if: vars.AWS_READY == 'true'
+    uses: ./.github/workflows/_deploy.yml
+    with:
+      env: staging
+      github_environment: staging
+      key: ${{ needs.build.outputs.key }}
+      sha: ${{ needs.build.outputs.sha }}
+    secrets: inherit
+
+  deploy-prod:
+    needs: [build, deploy-staging]
+    if: vars.AWS_READY == 'true'
+    uses: ./.github/workflows/_deploy.yml
+    with:
+      env: prod
+      github_environment: production
+      key: ${{ needs.build.outputs.key }}
+      sha: ${{ needs.build.outputs.sha }}
+    secrets: inherit

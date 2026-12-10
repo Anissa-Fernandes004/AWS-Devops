@@ -1,0 +1,62 @@
+{
+ "releases": [
+  {
+   "sha": "9f8e7d6",
+   "s3_key": "builds/9f8e7d6.zip",
+   "s3_version_id": "v0sample",
+   "run_id": "12000",
+   "created_at": "2026-12-09T13:30:00Z",
+   "status": "built",
+   "deployed_staging": "d-STG0SAMPLE:success"
+  },
+  {
+   "sha": "a1b2c3d",
+   "s3_key": "builds/a1b2c3d.zip",
+   "s3_version_id": "v1sample",
+   "run_id": "11999",
+   "created_at": "2026-12-09T07:30:00Z",
+   "status": "built",
+   "deployed_staging": "d-STG1SAMPLE:success",
+   "deployed_prod": "d-PRD1SAMPLE:success"
+  },
+  {
+   "sha": "5c4d3e2",
+   "s3_key": "builds/5c4d3e2.zip",
+   "s3_version_id": "v2sample",
+   "run_id": "11998",
+   "created_at": "2026-12-09T01:30:00Z",
+   "status": "built",
+   "deployed_staging": "d-STG2SAMPLE:success",
+   "deployed_prod": "d-PRD2SAMPLE:success"
+  },
+  {
+   "sha": "77aa01b",
+   "s3_key": "builds/77aa01b.zip",
+   "s3_version_id": "v3sample",
+   "run_id": "11997",
+   "created_at": "2026-12-08T19:30:00Z",
+   "status": "built",
+   "deployed_staging": "d-STG3SAMPLE:failure"
+  },
+  {
+   "sha": "e0d1c2b",
+   "s3_key": "builds/e0d1c2b.zip",
+   "s3_version_id": "v4sample",
+   "run_id": "11996",
+   "created_at": "2026-12-08T13:30:00Z",
+   "status": "built",
+   "deployed_staging": "d-STG4SAMPLE:success",
+   "deployed_prod": "d-PRD4SAMPLE:success"
+  },
+  {
+   "sha": "3b9f2a1",
+   "s3_key": "builds/3b9f2a1.zip",
+   "s3_version_id": "v5sample",
+   "run_id": "11995",
+   "created_at": "2026-12-08T07:30:00Z",
+   "status": "built",
+   "deployed_staging": "d-STG5SAMPLE:success",
+   "deployed_prod": "d-PRD5SAMPLE:success"
+  }
+ ]
+}

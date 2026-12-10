@@ -1,0 +1,55 @@
+# Terraform
+**/.terraform/*
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log
+crash.*.log
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+.terraformrc
+terraform.rc
+*.auto.tfvars
+!example.auto.tfvars
+
+# Secrets and local env
+.env
+.env.*
+secrets.env
+*.pem
+
+# Node / frontend
+node_modules/
+dist/
+.vite/
+coverage/
+playwright-report/
+test-results/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+build/
+
+# Build output
+*.zip
+app/site/healthz.json
+
+# OS / editors
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+Skills/
+
+# Local-only tfvars with personal data (email)
+infra/bootstrap/terraform.tfvars
+**/.build/
+
+# Grafana admin password for the local stack
+observability/grafana/admin_password.txt
+*.tsbuildinfo
