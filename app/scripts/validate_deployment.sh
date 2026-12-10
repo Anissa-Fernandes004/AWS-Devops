@@ -1,7 +1,7 @@
 #!/bin/bash
-# Deployment validation. CodeDeploy hook: ValidateService.
-# A non-zero exit fails the deployment, and the deployment group's
-# auto-rollback then redeploys the last good revision.
+# Deployment validation. Hook: ValidateService.
+# A non-zero exit fails the deployment: ssm_deploy.sh reinstalls the previous
+# release (or, with CodeDeploy, the deployment group's auto-rollback does).
 #
 # Checks: Nginx active, HTTP 200 with an <html> marker, security headers present,
 # and /healthz reporting the sha of THIS bundle (proves the new files are live).
@@ -55,12 +55,23 @@ check_http() {
 }
 
 check_headers() {
-    local headers
-    headers="$(curl -s -I --connect-timeout 5 "${TARGET_URL}/")"
-    for h in X-Content-Type-Options X-Frame-Options Content-Security-Policy; do
-        grep -qi "^${h}:" <<<"$headers" || fail "Missing security header ${h}"
+    # "nginx reload" is asynchronous: old workers keep answering with the old
+    # config for a moment, so retry before declaring a header missing.
+    local headers missing=""
+    for attempt in $(seq 1 "$MAX_RETRIES"); do
+        headers="$(curl -s -I --connect-timeout 5 "${TARGET_URL}/")"
+        missing=""
+        for h in X-Content-Type-Options X-Frame-Options Content-Security-Policy; do
+            grep -qi "^${h}:" <<<"$headers" || missing="${missing} ${h}"
+        done
+        if [[ -z "$missing" ]]; then
+            log INFO "Security headers present (attempt ${attempt})"
+            return 0
+        fi
+        log WARNING "Attempt ${attempt}/${MAX_RETRIES}: missing${missing}"
+        sleep "$RETRY_INTERVAL"
     done
-    log INFO "Security headers present"
+    fail "Missing security header(s):${missing}"
 }
 
 check_healthz() {
@@ -70,8 +81,12 @@ check_healthz() {
         return 0
     fi
     expected="$(json_sha <"$BUNDLE_HEALTH")"
-    actual="$(curl -s --connect-timeout 3 "${TARGET_URL}/healthz" | json_sha)"
     [[ -n "$expected" ]] || fail "Could not read sha from bundle healthz.json"
+    for _ in $(seq 1 "$MAX_RETRIES"); do
+        actual="$(curl -s --connect-timeout 3 "${TARGET_URL}/healthz" | json_sha)"
+        [[ "$actual" == "$expected" ]] && break
+        sleep "$RETRY_INTERVAL"
+    done
     [[ "$actual" == "$expected" ]] || fail "/healthz sha '${actual}' != bundle sha '${expected}'"
     log INFO "/healthz reports expected sha ${expected}"
 }
