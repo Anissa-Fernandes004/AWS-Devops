@@ -26,6 +26,9 @@ env:
 jobs:
   build:
     runs-on: ubuntu-latest
+    # The deploy role only trusts GitHub Environments, so the upload runs in
+    # "dev" (no reviewer). Prod still waits for the "production" reviewer.
+    environment: dev
     outputs:
       key: ${{ steps.pkg.outputs.key }}
       sha: ${{ steps.pkg.outputs.sha }}
